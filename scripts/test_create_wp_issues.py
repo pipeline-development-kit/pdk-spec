@@ -63,6 +63,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(by["10"].depends_on, ["04", "06", "09"])
         self.assertEqual(by["29"].milestone, "Phase 2")
         self.assertEqual(by["05"].deliverable, "`pdk-schema-compat`")
+        self.assertEqual(by["05"].depends_on, ["03"])
 
     def test_fails_loudly_on_too_few_rows(self):
         cut = SPEC_TEXT.split("| 10 | M1 |")[0] + "\n## Next\n"
@@ -110,8 +111,30 @@ class PlanTest(unittest.TestCase):
         for i in self.plan:
             self.assertIn("## Definition of done", i.body)
             self.assertIn("**Branch:** `wp-%s-" % i.wp, i.body)
-            self.assertEqual(cwi.WP01_NOTE in i.body, i.wp == "01")
+            self.assertEqual(cwi.WP01_NOTE in i.body, i.wp == "01" and i.repo != "pdk-spec")
             self.assertEqual(cwi.WP03_NOTE in i.body, i.wp == "03")
+
+    def _issue(self, repo, wp):
+        return next(i for i in self.plan if (i.repo, i.wp) == (repo, wp))
+
+    def test_spec_wp05_depends_on_cli_checker(self):
+        spec05 = self._issue("pdk-spec", "05")
+        self.assertIn("- WP-03 (pdk-spec)", spec05.body)
+        self.assertIn("- WP-05 (pdk-cli: checker)", spec05.body)
+        self.assertIn(cwi.WP05_SPEC_NOTE, spec05.body)
+        self.assertEqual(spec05.labels, ["work-package", "milestone:M0", "wave:0"])
+        cli05 = self._issue("pdk-cli", "05")
+        self.assertNotIn(cwi.WP05_SPEC_NOTE, cli05.body)
+        self.assertNotIn("- WP-05 (pdk-cli: checker)", cli05.body)
+
+    def test_spec_wp01_has_no_spec_lock(self):
+        body = self._issue("pdk-spec", "01").body
+        self.assertNotIn("spec.lock", body.split("**Scope in this repository:**")[1]
+                         .split("\n")[0])
+        self.assertNotIn(cwi.WP01_NOTE, body)
+        self.assertIn("job named `ci`", body)
+        self.assertIn("schema and Markdown lint gate", body)
+        self.assertIn(cwi.WP01_NOTE, self._issue("pdk-cli", "01").body)
 
     def test_spec_sections_exist(self):
         headings = set(cwi.spec_headings(SPEC_TEXT))

@@ -851,7 +851,7 @@ Each package starts with its acceptance tests committed and failing. Packages wi
 | 02 | M0 | `pdk-testkit`: golden helpers, conformance runner, IR generator | 01 | Runner discovers and runs a sample case; generator output validates (after 03). |
 | 03 | M0 | IR schema v1 (core), subset lint, codegen | 01 | IR acceptance tests 1, 3 and 5 pass. |
 | 04 | M0 | `pdk-ir`: load, validate, canonical serialise | 03 | Round-trip and version-mismatch tests pass. |
-| 05 | M0 | `pdk-schema-compat` | 03 | 15-case compatibility table passes; wired into CI. |
+| 05 | M0 | `pdk-schema-compat` | 03 (pdk-spec CI wiring also needs the pdk-cli checker merged) | 15-case compatibility table passes; wired into CI. |
 | 06 | M1 | `pipeline-dev-kit` minimum: App, Stack, Pipeline, Job, RunStep, synth | 03 | `examples/typescript/hello` IR snapshot matches. |
 | 07 | M1 | `pdk-plugin` protocol and host | 03 | Protocol contract and path-escape tests pass. |
 | 08 | M1 | `pdk-yaml` deterministic emitter | 01 | Key-order snapshot and determinism property pass. |

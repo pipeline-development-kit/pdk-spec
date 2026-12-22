@@ -190,6 +190,20 @@ WP01_NOTE = (
     "`spec.lock` stays empty until pdk-spec v0.1.0 is tagged; `just sync-spec` is tested "
     "against a local fixture tarball (no network)."
 )
+# Dependencies on another repository's part of the same (split) WP, which the
+# spec's "Depends on" column cannot express as a WP number.
+EXTRA_DEPENDENCIES: Dict[Tuple[str, str], List[str]] = {
+    ("pdk-spec", "05"): [
+        "WP-05 (pdk-cli: checker): the `pdk-schema-compat` crate must be merged first",
+    ],
+}
+
+WP05_SPEC_NOTE = (
+    "pdk-spec CI consumes `pdk-schema-compat` from a pinned pdk-cli git tag. This runs last "
+    "in Wave 0 lane A, after pdk-spec v0.1.0 is tagged and pdk-cli WP05 is merged "
+    "(orchestrator decision, 2026-12-22)."
+)
+
 WP03_NOTE = (
     "The schemas and subset lint land in pdk-spec; the generated Rust types land in pdk-cli "
     "with WP04 and the generated TypeScript types in pdk-constructs with WP06."
@@ -339,10 +353,9 @@ def branch_name(wp: str, repo: str) -> str:
 
 def build_body(wp: WorkPackage, repo: str, scope: Scope) -> str:
     section = SPEC_SECTION_OVERRIDES.get((repo, wp.wp), SPEC_SECTIONS[wp.wp])
-    deps = (
-        "\n".join("- " + describe_dependency(d, repo) for d in wp.depends_on)
-        if wp.depends_on else "- none"
-    )
+    dep_lines = [describe_dependency(d, repo) for d in wp.depends_on]
+    dep_lines += EXTRA_DEPENDENCIES.get((repo, wp.wp), [])
+    deps = "\n".join("- " + d for d in dep_lines) if dep_lines else "- none"
     out = [
         "Work package **WP-%s** from the pdk specification, owned by `%s`." % (wp.wp, repo),
         "",
@@ -356,8 +369,8 @@ def build_body(wp: WorkPackage, repo: str, scope: Scope) -> str:
         skeleton = "justfile, "
         if repo in SPEC_CONSUMERS:
             skeleton += "`spec.lock` and `just sync-spec`, "
-        skeleton += ("bootstrap CI workflow with a job named `ci`, `LICENSE` (Apache-2.0), "
-                     "lint gates")
+        skeleton += "bootstrap CI workflow with a job named `ci`, `LICENSE` (Apache-2.0), "
+        skeleton += "lint gates" if repo in SPEC_CONSUMERS else "a schema and Markdown lint gate"
         out += ["", "**Scope in this repository:** the `%s` skeleton only: %s." % (repo, skeleton)]
     out += [
         "",
@@ -372,8 +385,10 @@ def build_body(wp: WorkPackage, repo: str, scope: Scope) -> str:
         "**Branch:** `%s`" % branch_name(wp.wp, repo),
     ]
     notes = []
-    if wp.wp == "01":
+    if wp.wp == "01" and repo in SPEC_CONSUMERS:
         notes.append(WP01_NOTE)
+    if (repo, wp.wp) == ("pdk-spec", "05"):
+        notes.append(WP05_SPEC_NOTE)
     if wp.wp == "03":
         notes.append(WP03_NOTE)
     if notes:
