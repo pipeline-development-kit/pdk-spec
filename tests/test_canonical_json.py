@@ -160,9 +160,12 @@ class CanonicalJsonTests(unittest.TestCase):
         self.assertTrue(self.schema["properties"]["dialects"]["x-pdk-set"])
         self.assertEqual(defs["Job"]["properties"]["env"]["x-pdk-set-key"], "name")
         self.assertEqual(defs["Job"]["properties"]["matrix"]["x-pdk-set-key"], "key")
-        self.assertEqual(defs["UseStep"]["properties"]["inputs"]["x-pdk-set-key"], "name")
-        self.assertEqual(defs["DialectStep"]["properties"]["attrs"]["x-pdk-set-key"], "name")
-        self.assertEqual(defs["MapAttr"]["properties"]["entries"]["x-pdk-set-key"], "name")
+        branch = lambda union, kind: next(
+            b for b in defs[union]["oneOf"] if b["properties"]["kind"]["const"] == kind)
+        self.assertEqual(branch("Step", "use")["properties"]["inputs"]["x-pdk-set-key"], "name")
+        self.assertEqual(branch("Step", "dialect")["properties"]["attrs"]["x-pdk-set-key"], "name")
+        self.assertEqual(branch("Trigger", "dialect")["properties"]["attrs"]["x-pdk-set-key"], "name")
+        self.assertEqual(branch("AttrValue", "map")["properties"]["entries"]["x-pdk-set-key"], "name")
         self.assertNotIn("x-pdk-set", defs["Meta"]["properties"]["overrides"])
 
     def test_cli_check_and_write(self):
