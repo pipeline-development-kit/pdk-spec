@@ -25,7 +25,12 @@ from referencing.exceptions import NoSuchResource
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.canonical_json import duplicate_set_keys, load_ir_schema, loads  # noqa: E402
+from scripts.canonical_json import (  # noqa: E402
+    CanonicalError,
+    duplicate_set_keys,
+    load_ir_schema,
+    loads,
+)
 
 
 @dataclass(frozen=True)
@@ -54,34 +59,53 @@ def _pointer(path) -> str:
     )
 
 
-def _flatten(errors) -> Iterator:
-    for error in errors:
-        yield error
-        yield from _flatten(error.context or [])
+def _branch_index(branches, kind) -> Optional[int]:
+    for index, branch in enumerate(branches):
+        if isinstance(branch, dict) and branch.get("properties", {}).get("kind", {}).get("const") == kind:
+            return index
+    return None
+
+
+def _issues(error) -> Iterator[Issue]:
+    """Issues for one schema error, descending into the oneOf branch chosen by kind."""
+    pointer = _pointer(error.absolute_path)
+    if error.validator != "oneOf":
+        yield Issue(error.validator, pointer, error.message)
+        return
+    instance, branches = error.instance, error.validator_value
+    kinds = [b.get("properties", {}).get("kind", {}).get("const") for b in branches]
+    if not isinstance(instance, dict):
+        yield Issue("type", pointer, f"{instance!r} is not of type 'object'")
+        return
+    if "kind" not in instance:
+        yield Issue("required", pointer, "'kind' is a required property")
+        return
+    index = _branch_index(branches, instance["kind"])
+    if index is None:
+        known = ", ".join(repr(k) for k in kinds)
+        yield Issue("oneOf", pointer, f"unknown kind {instance['kind']!r}; expected one of {known}")
+        return
+    for sub in error.context or []:
+        if sub.relative_schema_path and sub.relative_schema_path[0] == index:
+            yield from _issues(sub)
+
+
+def _sort_key(issue: Issue):
+    return (issue.pointer, issue.keyword, issue.message)
 
 
 def validate(instance, validator: Optional[Draft202012Validator] = None) -> List[Issue]:
-    """Top-level problems with an IR document, schema errors first."""
+    """Problems with an IR document, schema errors first.
+
+    Errors under a kind union are reported inside the branch the instance's
+    `kind` selects, never as a bare `oneOf` failure; an unknown kind is one
+    `oneOf` issue naming the known kinds.
+    """
     validator = validator or make_validator()
-    issues = [
-        Issue(e.validator, _pointer(e.absolute_path), e.message)
-        for e in sorted(validator.iter_errors(instance), key=lambda e: list(map(str, e.absolute_path)))
-    ]
+    issues = sorted({i for e in validator.iter_errors(instance) for i in _issues(e)}, key=_sort_key)
     if not issues:
         for pointer, key in duplicate_set_keys(instance, validator.schema):
             issues.append(Issue("x-pdk-set-key", pointer, f"duplicate key {key!r}"))
-    return issues
-
-
-def explain(instance, validator: Optional[Draft202012Validator] = None) -> List[Issue]:
-    """Every problem including those nested under oneOf branches."""
-    validator = validator or make_validator()
-    issues = [
-        Issue(e.validator, _pointer(e.absolute_path), e.message)
-        for e in _flatten(validator.iter_errors(instance))
-    ]
-    if not issues:
-        issues = validate(instance, validator)
     return issues
 
 
@@ -93,7 +117,13 @@ def main(argv=None) -> int:
     validator = make_validator()
     status = 0
     for path in paths:
-        for issue in validate(loads(path.read_bytes()), validator):
+        try:
+            instance = loads(path.read_bytes())
+        except (CanonicalError, OSError) as err:
+            print(f"{path}: error: {err}", file=sys.stderr)
+            status = 1
+            continue
+        for issue in validate(instance, validator):
             print(f"{path}: {issue.keyword} at {issue.pointer or '/'}: {issue.message}")
             status = 1
     return status
