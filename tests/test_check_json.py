@@ -72,6 +72,26 @@ class CheckJsonTests(unittest.TestCase):
         self.assertIn("dup.json", result.stderr)
         self.assertIn("duplicate key", result.stderr)
 
+    def test_json_check_reports_duplicate_key_at_its_enclosing_object(self):
+        (self.root / "dup.json").write_text(
+            '{\n  "outer": 1,\n  "inner": {"a": 1,\n            "a": 2}\n}\n'
+        )
+        result = check(self.root)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("dup.json:3:12: duplicate key 'a'", result.stderr)
+
+    def test_json_check_lints_target_and_pdk_out_directories(self):
+        bad = (FIXTURES / "malformed.json").read_text()
+        for directory in ["target", "pdk.out"]:
+            with self.subTest(directory=directory):
+                with tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / directory
+                    path.mkdir()
+                    (path / "bad.json").write_text(bad)
+                    result = check(Path(tmp))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f"{directory}/bad.json", result.stderr)
+
     def test_json_check_skips_node_modules_and_lint_fixtures(self):
         bad = (FIXTURES / "malformed.json").read_text()
         for skipped in ["node_modules/pkg", "tests/fixtures/lint", ".git"]:
