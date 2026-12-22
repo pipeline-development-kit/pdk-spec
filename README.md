@@ -69,7 +69,7 @@ app.synth()
 
 ## Development
 
-`just` is the entry point. Run `just bootstrap` once to install the pinned lint tooling (Bun and Python 3 are required), then `just ci` to run exactly what CI runs: the Markdown lint, the JSON well-formedness check and the tests. `just --list` shows every recipe.
+`just` is the entry point. Run `just bootstrap` once to install the pinned lint tooling (Bun, Node 22 LTS and Python 3 are required; markdownlint-cli2 runs on Node, see ADR 012), then `just ci` to run exactly what CI runs: the Markdown lint, the JSON well-formedness check and the tests. `just --list` shows every recipe.
 
 ## Licence
 
