@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pipeline-development-kit.github.io/pdk-spec/schema/ir/v1/ir.schema.json",
-  "title": "pdk IR Assembly",
-  "description": "The engine-neutral pipeline IR (pdk.out/ir.json), schema major version 1. Subset rules: ADR 004 and ADR 017. Canonical form: ADR 016.",
+  "title": "Assembly",
+  "description": "The pdk IR (pdk.out/ir.json), schema major version 1: an engine-neutral assembly of stacks of pipelines. Subset rules: ADR 004 and ADR 017. Canonical form: ADR 016. Value versus plain strings: ADR 018. The schema checks shape only. Reference checks are not schema concerns: unique node IDs within a parent are checked by pdk-ir, and needs and output targets, declared secrets and params, and listed dialects are checked by pdk-analysis (E-REF-UNKNOWN).",
   "type": "object",
   "properties": {
     "schemaVersion": {
@@ -11,9 +11,8 @@
       "pattern": "^1\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
     },
     "pdkVersion": {
-      "type": "string",
-      "description": "The pipeline-dev-kit version that wrote the document.",
-      "minLength": 1
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "The pipeline-dev-kit version that wrote the document."
     },
     "dialects": {
       "type": "array",
@@ -43,37 +42,22 @@
   "$defs": {
     "NodeId": {
       "type": "string",
-      "description": "A node ID derived from the construct path: lower-case letters, digits and hyphens, unique within its parent.",
+      "description": "A node ID derived from the construct path: lower-case letters, digits and hyphens. Uniqueness within the parent is checked by pdk-ir, not the schema.",
       "pattern": "^[a-z0-9-]+$"
     },
-    "Label": {
+    "Name": {
       "type": "string",
-      "description": "A data classification label such as pii, confidential or credential.",
-      "pattern": "^[a-z][a-z0-9-]*$"
-    },
-    "OutputName": {
-      "type": "string",
-      "description": "The name of a step or job output.",
+      "description": "A name for an output, param, input or matrix axis.",
       "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
     },
-    "EnvName": {
+    "VarName": {
       "type": "string",
-      "description": "An environment variable name.",
+      "description": "An environment variable or secret name.",
       "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
     },
-    "SecretName": {
+    "Slug": {
       "type": "string",
-      "description": "The name of a secret as the engine knows it.",
-      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-    },
-    "ParamName": {
-      "type": "string",
-      "description": "The name of a pipeline parameter.",
-      "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
-    },
-    "DialectName": {
-      "type": "string",
-      "description": "A dialect name without its version, for example github.",
+      "description": "A lower-case name: a data classification label such as pii, or a dialect name without its version such as github.",
       "pattern": "^[a-z][a-z0-9-]*$"
     },
     "DialectOpName": {
@@ -81,9 +65,9 @@
       "description": "An operation name within a dialect, for example permissions or workflowRun.",
       "pattern": "^[a-z][A-Za-z0-9]*$"
     },
-    "Pattern": {
+    "NonEmptyString": {
       "type": "string",
-      "description": "A branch, path or tag glob.",
+      "description": "A non-empty string fixed when the pipeline is generated (ADR 018).",
       "minLength": 1
     },
     "Stack": {
@@ -134,7 +118,7 @@
       "description": "A secret input. Labels go in meta.labels.",
       "properties": {
         "name": {
-          "$ref": "#/$defs/SecretName"
+          "$ref": "#/$defs/VarName"
         },
         "meta": {
           "$ref": "#/$defs/Meta"
@@ -150,7 +134,7 @@
       "description": "A parameter input. Labels go in meta.labels.",
       "properties": {
         "name": {
-          "$ref": "#/$defs/ParamName"
+          "$ref": "#/$defs/Name"
         },
         "meta": {
           "$ref": "#/$defs/Meta"
@@ -169,9 +153,8 @@
           "$ref": "#/$defs/NodeId"
         },
         "name": {
-          "type": "string",
-          "description": "Display name.",
-          "minLength": 1
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Display name."
         },
         "triggers": {
           "type": "array",
@@ -208,9 +191,8 @@
       "description": "Concurrency control for a pipeline.",
       "properties": {
         "group": {
-          "type": "string",
-          "description": "Runs in the same group do not overlap.",
-          "minLength": 1
+          "$ref": "#/$defs/Value",
+          "description": "Runs in the same group do not overlap. Evaluated at run time, so it is a Value (ADR 018)."
         },
         "cancelInProgress": {
           "type": "boolean",
@@ -226,222 +208,228 @@
       "description": "What starts a pipeline, discriminated by kind.",
       "oneOf": [
         {
-          "$ref": "#/$defs/PushTrigger"
+          "type": "object",
+          "description": "A push to matching branches.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "push"
+            },
+            "branches": {
+              "type": "array",
+              "description": "Branch globs. A set.",
+              "items": {
+                "$ref": "#/$defs/NonEmptyString"
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "x-pdk-set": true
+            },
+            "paths": {
+              "type": "array",
+              "description": "Path globs. A set.",
+              "items": {
+                "$ref": "#/$defs/NonEmptyString"
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "x-pdk-set": true
+            },
+            "meta": {
+              "$ref": "#/$defs/Meta"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/PullRequestTrigger"
+          "type": "object",
+          "description": "A pull request targeting matching branches.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pullRequest"
+            },
+            "branches": {
+              "type": "array",
+              "description": "Branch globs. A set.",
+              "items": {
+                "$ref": "#/$defs/NonEmptyString"
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "x-pdk-set": true
+            },
+            "paths": {
+              "type": "array",
+              "description": "Path globs. A set.",
+              "items": {
+                "$ref": "#/$defs/NonEmptyString"
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "x-pdk-set": true
+            },
+            "meta": {
+              "$ref": "#/$defs/Meta"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/TagTrigger"
+          "type": "object",
+          "description": "A pushed tag matching a pattern.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "tag"
+            },
+            "patterns": {
+              "type": "array",
+              "description": "Tag globs. A set.",
+              "items": {
+                "$ref": "#/$defs/NonEmptyString"
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "x-pdk-set": true
+            },
+            "meta": {
+              "$ref": "#/$defs/Meta"
+            }
+          },
+          "required": [
+            "kind",
+            "patterns"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/ScheduleTrigger"
+          "type": "object",
+          "description": "A schedule.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "schedule"
+            },
+            "cron": {
+              "$ref": "#/$defs/NonEmptyString",
+              "description": "A five-field cron expression in UTC."
+            },
+            "meta": {
+              "$ref": "#/$defs/Meta"
+            }
+          },
+          "required": [
+            "kind",
+            "cron"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/ManualTrigger"
+          "type": "object",
+          "description": "A manual start.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "manual"
+            },
+            "params": {
+              "type": "array",
+              "description": "Names of stack params the person starting the run supplies. A set.",
+              "items": {
+                "$ref": "#/$defs/Name"
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "x-pdk-set": true
+            },
+            "meta": {
+              "$ref": "#/$defs/Meta"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/CallTrigger"
+          "type": "object",
+          "description": "A call from another pipeline.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "call"
+            },
+            "params": {
+              "type": "array",
+              "description": "Names of stack params the caller supplies. A set.",
+              "items": {
+                "$ref": "#/$defs/Name"
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "x-pdk-set": true
+            },
+            "secrets": {
+              "type": "array",
+              "description": "Names of stack secrets the caller passes. A set.",
+              "items": {
+                "$ref": "#/$defs/VarName"
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "x-pdk-set": true
+            },
+            "meta": {
+              "$ref": "#/$defs/Meta"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/DialectTrigger"
+          "type": "object",
+          "description": "An engine-specific trigger: a DialectOp (dialect, op, attrs).",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "dialect"
+            },
+            "dialect": {
+              "$ref": "#/$defs/Slug"
+            },
+            "op": {
+              "$ref": "#/$defs/DialectOpName"
+            },
+            "attrs": {
+              "type": "array",
+              "description": "Dialect attributes, a keyed set sorted by name (ADR 017). Validated against the dialect's schema.",
+              "items": {
+                "$ref": "#/$defs/AttrEntry"
+              },
+              "minItems": 1,
+              "x-pdk-set-key": "name"
+            },
+            "meta": {
+              "$ref": "#/$defs/Meta"
+            }
+          },
+          "required": [
+            "kind",
+            "dialect",
+            "op"
+          ],
+          "additionalProperties": false
         }
       ]
-    },
-    "PushTrigger": {
-      "type": "object",
-      "description": "A push to matching branches.",
-      "properties": {
-        "kind": {
-          "const": "push"
-        },
-        "branches": {
-          "type": "array",
-          "description": "Branch globs. A set.",
-          "items": {
-            "$ref": "#/$defs/Pattern"
-          },
-          "minItems": 1,
-          "uniqueItems": true,
-          "x-pdk-set": true
-        },
-        "paths": {
-          "type": "array",
-          "description": "Path globs. A set.",
-          "items": {
-            "$ref": "#/$defs/Pattern"
-          },
-          "minItems": 1,
-          "uniqueItems": true,
-          "x-pdk-set": true
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "additionalProperties": false
-    },
-    "PullRequestTrigger": {
-      "type": "object",
-      "description": "A pull request targeting matching branches.",
-      "properties": {
-        "kind": {
-          "const": "pullRequest"
-        },
-        "branches": {
-          "type": "array",
-          "description": "Branch globs. A set.",
-          "items": {
-            "$ref": "#/$defs/Pattern"
-          },
-          "minItems": 1,
-          "uniqueItems": true,
-          "x-pdk-set": true
-        },
-        "paths": {
-          "type": "array",
-          "description": "Path globs. A set.",
-          "items": {
-            "$ref": "#/$defs/Pattern"
-          },
-          "minItems": 1,
-          "uniqueItems": true,
-          "x-pdk-set": true
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "additionalProperties": false
-    },
-    "TagTrigger": {
-      "type": "object",
-      "description": "A pushed tag matching a pattern.",
-      "properties": {
-        "kind": {
-          "const": "tag"
-        },
-        "patterns": {
-          "type": "array",
-          "description": "Tag globs. A set.",
-          "items": {
-            "$ref": "#/$defs/Pattern"
-          },
-          "minItems": 1,
-          "uniqueItems": true,
-          "x-pdk-set": true
-        }
-      },
-      "required": [
-        "kind",
-        "patterns"
-      ],
-      "additionalProperties": false
-    },
-    "ScheduleTrigger": {
-      "type": "object",
-      "description": "A schedule.",
-      "properties": {
-        "kind": {
-          "const": "schedule"
-        },
-        "cron": {
-          "type": "string",
-          "description": "A five-field cron expression in UTC.",
-          "minLength": 1
-        }
-      },
-      "required": [
-        "kind",
-        "cron"
-      ],
-      "additionalProperties": false
-    },
-    "ManualTrigger": {
-      "type": "object",
-      "description": "A manual start.",
-      "properties": {
-        "kind": {
-          "const": "manual"
-        },
-        "params": {
-          "type": "array",
-          "description": "Names of stack params the person starting the run supplies. A set.",
-          "items": {
-            "$ref": "#/$defs/ParamName"
-          },
-          "minItems": 1,
-          "uniqueItems": true,
-          "x-pdk-set": true
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "additionalProperties": false
-    },
-    "CallTrigger": {
-      "type": "object",
-      "description": "A call from another pipeline.",
-      "properties": {
-        "kind": {
-          "const": "call"
-        },
-        "params": {
-          "type": "array",
-          "description": "Names of stack params the caller supplies. A set.",
-          "items": {
-            "$ref": "#/$defs/ParamName"
-          },
-          "minItems": 1,
-          "uniqueItems": true,
-          "x-pdk-set": true
-        },
-        "secrets": {
-          "type": "array",
-          "description": "Names of stack secrets the caller passes. A set.",
-          "items": {
-            "$ref": "#/$defs/SecretName"
-          },
-          "minItems": 1,
-          "uniqueItems": true,
-          "x-pdk-set": true
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "additionalProperties": false
-    },
-    "DialectTrigger": {
-      "type": "object",
-      "description": "An engine-specific trigger: a DialectOp (dialect, op, attrs).",
-      "properties": {
-        "kind": {
-          "const": "dialect"
-        },
-        "dialect": {
-          "$ref": "#/$defs/DialectName"
-        },
-        "op": {
-          "$ref": "#/$defs/DialectOpName"
-        },
-        "attrs": {
-          "type": "array",
-          "description": "Dialect attributes, a keyed set sorted by name (ADR 017). Validated against the dialect's schema.",
-          "items": {
-            "$ref": "#/$defs/AttrEntry"
-          },
-          "minItems": 1,
-          "x-pdk-set-key": "name"
-        }
-      },
-      "required": [
-        "kind",
-        "dialect",
-        "op"
-      ],
-      "additionalProperties": false
     },
     "Job": {
       "type": "object",
@@ -453,7 +441,7 @@
         "runner": {
           "type": "string",
           "description": "A logical runner name, mapped per target in pdk.json.",
-          "pattern": "^[a-z0-9-]+$"
+          "pattern": "^[a-z0-9][a-z0-9._-]*$"
         },
         "needs": {
           "type": "array",
@@ -534,7 +522,7 @@
       "description": "A job output taken from one of its steps' outputs.",
       "properties": {
         "name": {
-          "$ref": "#/$defs/OutputName"
+          "$ref": "#/$defs/Name"
         },
         "from": {
           "$ref": "#/$defs/StepOutputRef"
@@ -554,7 +542,7 @@
           "$ref": "#/$defs/NodeId"
         },
         "output": {
-          "$ref": "#/$defs/OutputName"
+          "$ref": "#/$defs/Name"
         }
       },
       "required": [
@@ -583,13 +571,11 @@
       "description": "One matrix axis.",
       "properties": {
         "key": {
-          "type": "string",
-          "description": "The axis name.",
-          "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+          "$ref": "#/$defs/Name"
         },
         "values": {
           "type": "array",
-          "description": "Values in authored order.",
+          "description": "The known set of values, in authored order. Fixed when the pipeline is generated (ADR 018).",
           "items": {
             "type": "string"
           },
@@ -607,9 +593,8 @@
       "description": "A manual gate before a job.",
       "properties": {
         "group": {
-          "type": "string",
-          "description": "The approver group.",
-          "minLength": 1
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "The approver group, mapped per target in pdk.json."
         }
       },
       "required": [
@@ -622,9 +607,8 @@
       "description": "A deployment environment a job targets.",
       "properties": {
         "name": {
-          "type": "string",
-          "description": "The deployment environment name.",
-          "minLength": 1
+          "$ref": "#/$defs/Value",
+          "description": "The deployment environment name. Evaluated at run time, so it is a Value (ADR 018)."
         }
       },
       "required": [
@@ -637,7 +621,7 @@
       "description": "One environment variable.",
       "properties": {
         "name": {
-          "$ref": "#/$defs/EnvName"
+          "$ref": "#/$defs/VarName"
         },
         "value": {
           "$ref": "#/$defs/Value"
@@ -654,9 +638,7 @@
       "description": "One input to a reusable unit.",
       "properties": {
         "name": {
-          "type": "string",
-          "description": "The input name.",
-          "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+          "$ref": "#/$defs/Name"
         },
         "value": {
           "$ref": "#/$defs/Value"
@@ -672,386 +654,562 @@
       "description": "One step of a job, discriminated by kind.",
       "oneOf": [
         {
-          "$ref": "#/$defs/RunStep"
+          "type": "object",
+          "description": "A shell command.",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/NodeId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "run"
+            },
+            "command": {
+              "$ref": "#/$defs/Value"
+            },
+            "network": {
+              "type": "boolean",
+              "description": "The command reaches the network (a taint sink, alongside meta.sinks)."
+            },
+            "env": {
+              "type": "array",
+              "description": "Environment variables, a keyed set sorted by name (ADR 017).",
+              "items": {
+                "$ref": "#/$defs/EnvVar"
+              },
+              "minItems": 1,
+              "x-pdk-set-key": "name"
+            },
+            "outputs": {
+              "type": "array",
+              "description": "Names of the outputs this step sets. A set.",
+              "items": {
+                "$ref": "#/$defs/Name"
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "x-pdk-set": true
+            },
+            "condition": {
+              "$ref": "#/$defs/Value",
+              "description": "Run only when this value is true. Opaque to the core in 1.0.0."
+            },
+            "meta": {
+              "$ref": "#/$defs/Meta"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "command"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/UseStep"
+          "type": "object",
+          "description": "Uses a reusable unit.",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/NodeId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "use"
+            },
+            "ref": {
+              "$ref": "#/$defs/NonEmptyString",
+              "description": "The reusable unit, for example an action, resolved through pdk.lock."
+            },
+            "inputs": {
+              "type": "array",
+              "description": "Inputs, a keyed set sorted by name (ADR 017).",
+              "items": {
+                "$ref": "#/$defs/Input"
+              },
+              "minItems": 1,
+              "x-pdk-set-key": "name"
+            },
+            "env": {
+              "type": "array",
+              "description": "Environment variables, a keyed set sorted by name (ADR 017).",
+              "items": {
+                "$ref": "#/$defs/EnvVar"
+              },
+              "minItems": 1,
+              "x-pdk-set-key": "name"
+            },
+            "outputs": {
+              "type": "array",
+              "description": "Names of the outputs this step sets. A set.",
+              "items": {
+                "$ref": "#/$defs/Name"
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "x-pdk-set": true
+            },
+            "condition": {
+              "$ref": "#/$defs/Value",
+              "description": "Run only when this value is true. Opaque to the core in 1.0.0."
+            },
+            "meta": {
+              "$ref": "#/$defs/Meta"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "ref"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/DialectStep"
+          "type": "object",
+          "description": "An engine-specific step: a DialectOp (dialect, op, attrs).",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/NodeId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "dialect"
+            },
+            "dialect": {
+              "$ref": "#/$defs/Slug"
+            },
+            "op": {
+              "$ref": "#/$defs/DialectOpName"
+            },
+            "attrs": {
+              "type": "array",
+              "description": "Dialect attributes, a keyed set sorted by name (ADR 017). Validated against the dialect's schema.",
+              "items": {
+                "$ref": "#/$defs/AttrEntry"
+              },
+              "minItems": 1,
+              "x-pdk-set-key": "name"
+            },
+            "env": {
+              "type": "array",
+              "description": "Environment variables, a keyed set sorted by name (ADR 017).",
+              "items": {
+                "$ref": "#/$defs/EnvVar"
+              },
+              "minItems": 1,
+              "x-pdk-set-key": "name"
+            },
+            "outputs": {
+              "type": "array",
+              "description": "Names of the outputs this step sets. A set.",
+              "items": {
+                "$ref": "#/$defs/Name"
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "x-pdk-set": true
+            },
+            "condition": {
+              "$ref": "#/$defs/Value",
+              "description": "Run only when this value is true. Opaque to the core in 1.0.0."
+            },
+            "meta": {
+              "$ref": "#/$defs/Meta"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "dialect",
+            "op"
+          ],
+          "additionalProperties": false
         }
       ]
     },
-    "RunStep": {
-      "type": "object",
-      "description": "A shell command.",
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/NodeId"
-        },
-        "kind": {
-          "const": "run"
-        },
-        "command": {
-          "$ref": "#/$defs/Value"
-        },
-        "network": {
-          "type": "boolean",
-          "description": "The command reaches the network (a taint sink)."
-        },
-        "env": {
-          "type": "array",
-          "description": "Environment variables, a keyed set sorted by name (ADR 017).",
-          "items": {
-            "$ref": "#/$defs/EnvVar"
-          },
-          "minItems": 1,
-          "x-pdk-set-key": "name"
-        },
-        "outputs": {
-          "type": "array",
-          "description": "Names of the outputs this step sets. A set.",
-          "items": {
-            "$ref": "#/$defs/OutputName"
-          },
-          "minItems": 1,
-          "uniqueItems": true,
-          "x-pdk-set": true
-        },
-        "condition": {
-          "$ref": "#/$defs/Value",
-          "description": "Run only when this value is true. Opaque to the core in 1.0.0."
-        },
-        "meta": {
-          "$ref": "#/$defs/Meta"
-        }
-      },
-      "required": [
-        "id",
-        "kind",
-        "command"
-      ],
-      "additionalProperties": false
-    },
-    "UseStep": {
-      "type": "object",
-      "description": "Uses a reusable unit.",
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/NodeId"
-        },
-        "kind": {
-          "const": "use"
-        },
-        "ref": {
-          "type": "string",
-          "description": "The reusable unit, for example an action or shared-library step.",
-          "minLength": 1
-        },
-        "inputs": {
-          "type": "array",
-          "description": "Inputs, a keyed set sorted by name (ADR 017).",
-          "items": {
-            "$ref": "#/$defs/Input"
-          },
-          "minItems": 1,
-          "x-pdk-set-key": "name"
-        },
-        "env": {
-          "type": "array",
-          "description": "Environment variables, a keyed set sorted by name (ADR 017).",
-          "items": {
-            "$ref": "#/$defs/EnvVar"
-          },
-          "minItems": 1,
-          "x-pdk-set-key": "name"
-        },
-        "outputs": {
-          "type": "array",
-          "description": "Names of the outputs this step sets. A set.",
-          "items": {
-            "$ref": "#/$defs/OutputName"
-          },
-          "minItems": 1,
-          "uniqueItems": true,
-          "x-pdk-set": true
-        },
-        "condition": {
-          "$ref": "#/$defs/Value",
-          "description": "Run only when this value is true. Opaque to the core in 1.0.0."
-        },
-        "meta": {
-          "$ref": "#/$defs/Meta"
-        }
-      },
-      "required": [
-        "id",
-        "kind",
-        "ref"
-      ],
-      "additionalProperties": false
-    },
-    "DialectStep": {
-      "type": "object",
-      "description": "An engine-specific step: a DialectOp (dialect, op, attrs).",
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/NodeId"
-        },
-        "kind": {
-          "const": "dialect"
-        },
-        "dialect": {
-          "$ref": "#/$defs/DialectName"
-        },
-        "op": {
-          "$ref": "#/$defs/DialectOpName"
-        },
-        "attrs": {
-          "type": "array",
-          "description": "Dialect attributes, a keyed set sorted by name (ADR 017). Validated against the dialect's schema.",
-          "items": {
-            "$ref": "#/$defs/AttrEntry"
-          },
-          "minItems": 1,
-          "x-pdk-set-key": "name"
-        },
-        "env": {
-          "type": "array",
-          "description": "Environment variables, a keyed set sorted by name (ADR 017).",
-          "items": {
-            "$ref": "#/$defs/EnvVar"
-          },
-          "minItems": 1,
-          "x-pdk-set-key": "name"
-        },
-        "outputs": {
-          "type": "array",
-          "description": "Names of the outputs this step sets. A set.",
-          "items": {
-            "$ref": "#/$defs/OutputName"
-          },
-          "minItems": 1,
-          "uniqueItems": true,
-          "x-pdk-set": true
-        },
-        "condition": {
-          "$ref": "#/$defs/Value",
-          "description": "Run only when this value is true. Opaque to the core in 1.0.0."
-        },
-        "meta": {
-          "$ref": "#/$defs/Meta"
-        }
-      },
-      "required": [
-        "id",
-        "kind",
-        "dialect",
-        "op"
-      ],
-      "additionalProperties": false
-    },
     "Value": {
-      "description": "Every user-supplied string that may carry a token, discriminated by kind.",
+      "description": "A string evaluated at run time, which may carry a token (ADR 018), discriminated by kind.",
       "oneOf": [
         {
-          "$ref": "#/$defs/LiteralValue"
+          "type": "object",
+          "description": "A string known at synth time.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "literal"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/OutputValue"
+          "type": "object",
+          "description": "A reference to an output. Without step, it is a job output: job is the producing job and name one of its outputs. With step, it is a step output within its own job: job is the containing job, step an earlier step in it and name one of that step's outputs. pdk-analysis checks the reference (E-REF-UNKNOWN); the schema does not.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "output"
+            },
+            "job": {
+              "$ref": "#/$defs/NodeId"
+            },
+            "step": {
+              "$ref": "#/$defs/NodeId"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "required": [
+            "kind",
+            "job",
+            "name"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/SecretValue"
+          "type": "object",
+          "description": "A stack secret.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "secret"
+            },
+            "name": {
+              "$ref": "#/$defs/VarName"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/ParamValue"
+          "type": "object",
+          "description": "A stack param.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "param"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/EnvValue"
+          "type": "object",
+          "description": "An environment variable read at run time.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "env"
+            },
+            "name": {
+              "$ref": "#/$defs/VarName"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/MatrixValue"
+          "type": "object",
+          "description": "The current value of a matrix axis.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "matrix"
+            },
+            "key": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "required": [
+            "kind",
+            "key"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/ConcatValue"
+          "type": "object",
+          "description": "Parts joined into one string.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "concat"
+            },
+            "parts": {
+              "type": "array",
+              "description": "Parts in order.",
+              "items": {
+                "$ref": "#/$defs/ConcatPart"
+              },
+              "minItems": 2
+            }
+          },
+          "required": [
+            "kind",
+            "parts"
+          ],
+          "additionalProperties": false
         }
       ]
     },
     "ConcatPart": {
-      "description": "A Value other than concat: concat values never nest.",
+      "description": "A Value other than concat: concat values never nest, so each string has one representation.",
       "oneOf": [
         {
-          "$ref": "#/$defs/LiteralValue"
+          "type": "object",
+          "description": "A string known at synth time.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "literal"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/OutputValue"
+          "type": "object",
+          "description": "A reference to an output. Without step, it is a job output: job is the producing job and name one of its outputs. With step, it is a step output within its own job: job is the containing job, step an earlier step in it and name one of that step's outputs. pdk-analysis checks the reference (E-REF-UNKNOWN); the schema does not.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "output"
+            },
+            "job": {
+              "$ref": "#/$defs/NodeId"
+            },
+            "step": {
+              "$ref": "#/$defs/NodeId"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "required": [
+            "kind",
+            "job",
+            "name"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/SecretValue"
+          "type": "object",
+          "description": "A stack secret.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "secret"
+            },
+            "name": {
+              "$ref": "#/$defs/VarName"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/ParamValue"
+          "type": "object",
+          "description": "A stack param.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "param"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/EnvValue"
+          "type": "object",
+          "description": "An environment variable read at run time.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "env"
+            },
+            "name": {
+              "$ref": "#/$defs/VarName"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/MatrixValue"
+          "type": "object",
+          "description": "The current value of a matrix axis.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "matrix"
+            },
+            "key": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "required": [
+            "kind",
+            "key"
+          ],
+          "additionalProperties": false
         }
       ]
     },
-    "LiteralValue": {
-      "type": "object",
-      "description": "A string known at synth time.",
-      "properties": {
-        "kind": {
-          "const": "literal"
-        },
-        "value": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "kind",
-        "value"
-      ],
-      "additionalProperties": false
-    },
-    "OutputValue": {
-      "type": "object",
-      "description": "A job output, or with step, a step output within the same job.",
-      "properties": {
-        "kind": {
-          "const": "output"
-        },
-        "job": {
-          "$ref": "#/$defs/NodeId"
-        },
-        "step": {
-          "$ref": "#/$defs/NodeId"
-        },
-        "name": {
-          "$ref": "#/$defs/OutputName"
-        }
-      },
-      "required": [
-        "kind",
-        "job",
-        "name"
-      ],
-      "additionalProperties": false
-    },
-    "SecretValue": {
-      "type": "object",
-      "description": "A stack secret.",
-      "properties": {
-        "kind": {
-          "const": "secret"
-        },
-        "name": {
-          "$ref": "#/$defs/SecretName"
-        }
-      },
-      "required": [
-        "kind",
-        "name"
-      ],
-      "additionalProperties": false
-    },
-    "ParamValue": {
-      "type": "object",
-      "description": "A stack param.",
-      "properties": {
-        "kind": {
-          "const": "param"
-        },
-        "name": {
-          "$ref": "#/$defs/ParamName"
-        }
-      },
-      "required": [
-        "kind",
-        "name"
-      ],
-      "additionalProperties": false
-    },
-    "EnvValue": {
-      "type": "object",
-      "description": "An environment variable read at run time.",
-      "properties": {
-        "kind": {
-          "const": "env"
-        },
-        "name": {
-          "$ref": "#/$defs/EnvName"
-        }
-      },
-      "required": [
-        "kind",
-        "name"
-      ],
-      "additionalProperties": false
-    },
-    "MatrixValue": {
-      "type": "object",
-      "description": "The current value of a matrix axis.",
-      "properties": {
-        "kind": {
-          "const": "matrix"
-        },
-        "key": {
-          "type": "string",
-          "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
-        }
-      },
-      "required": [
-        "kind",
-        "key"
-      ],
-      "additionalProperties": false
-    },
-    "ConcatValue": {
-      "type": "object",
-      "description": "Parts joined into one string.",
-      "properties": {
-        "kind": {
-          "const": "concat"
-        },
-        "parts": {
-          "type": "array",
-          "description": "Parts in order.",
-          "items": {
-            "$ref": "#/$defs/ConcatPart"
-          },
-          "minItems": 2
-        }
-      },
-      "required": [
-        "kind",
-        "parts"
-      ],
-      "additionalProperties": false
-    },
     "AttrValue": {
-      "description": "A dialect attribute or override value, discriminated by kind. No floats, no null.",
+      "description": "A dialect attribute or override value, discriminated by kind. No floats, no null (ADR 017).",
       "oneOf": [
         {
-          "$ref": "#/$defs/StringAttr"
+          "type": "object",
+          "description": "A string.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/IntegerAttr"
+          "type": "object",
+          "description": "An integer that a double represents exactly.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "integer"
+            },
+            "value": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/BooleanAttr"
+          "type": "object",
+          "description": "A boolean.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "boolean"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/ListAttr"
+          "type": "object",
+          "description": "A list.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "list"
+            },
+            "items": {
+              "type": "array",
+              "description": "Items in order. May be empty: an empty list is a value, not an absent field.",
+              "items": {
+                "$ref": "#/$defs/AttrValue"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "items"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/MapAttr"
+          "type": "object",
+          "description": "A map as a keyed set of entries.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "map"
+            },
+            "entries": {
+              "type": "array",
+              "description": "Entries, a keyed set sorted by name. May be empty: an empty map is a value, not an absent field.",
+              "items": {
+                "$ref": "#/$defs/AttrEntry"
+              },
+              "x-pdk-set-key": "name"
+            }
+          },
+          "required": [
+            "kind",
+            "entries"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/ValueAttr"
+          "type": "object",
+          "description": "A Value, so tokens can appear in attributes.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "value"
+            },
+            "value": {
+              "$ref": "#/$defs/Value"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -1060,8 +1218,7 @@
       "description": "One named attribute.",
       "properties": {
         "name": {
-          "type": "string",
-          "minLength": 1
+          "$ref": "#/$defs/NonEmptyString"
         },
         "value": {
           "$ref": "#/$defs/AttrValue"
@@ -1069,119 +1226,6 @@
       },
       "required": [
         "name",
-        "value"
-      ],
-      "additionalProperties": false
-    },
-    "StringAttr": {
-      "type": "object",
-      "description": "A string.",
-      "properties": {
-        "kind": {
-          "const": "string"
-        },
-        "value": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "kind",
-        "value"
-      ],
-      "additionalProperties": false
-    },
-    "IntegerAttr": {
-      "type": "object",
-      "description": "An integer that a double represents exactly.",
-      "properties": {
-        "kind": {
-          "const": "integer"
-        },
-        "value": {
-          "type": "integer",
-          "minimum": -9007199254740991,
-          "maximum": 9007199254740991
-        }
-      },
-      "required": [
-        "kind",
-        "value"
-      ],
-      "additionalProperties": false
-    },
-    "BooleanAttr": {
-      "type": "object",
-      "description": "A boolean.",
-      "properties": {
-        "kind": {
-          "const": "boolean"
-        },
-        "value": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "kind",
-        "value"
-      ],
-      "additionalProperties": false
-    },
-    "ListAttr": {
-      "type": "object",
-      "description": "A list.",
-      "properties": {
-        "kind": {
-          "const": "list"
-        },
-        "items": {
-          "type": "array",
-          "description": "Items in order.",
-          "items": {
-            "$ref": "#/$defs/AttrValue"
-          }
-        }
-      },
-      "required": [
-        "kind",
-        "items"
-      ],
-      "additionalProperties": false
-    },
-    "MapAttr": {
-      "type": "object",
-      "description": "A map as a keyed set of entries.",
-      "properties": {
-        "kind": {
-          "const": "map"
-        },
-        "entries": {
-          "type": "array",
-          "description": "Entries, a keyed set sorted by name.",
-          "items": {
-            "$ref": "#/$defs/AttrEntry"
-          },
-          "x-pdk-set-key": "name"
-        }
-      },
-      "required": [
-        "kind",
-        "entries"
-      ],
-      "additionalProperties": false
-    },
-    "ValueAttr": {
-      "type": "object",
-      "description": "A Value, so tokens can appear in attributes.",
-      "properties": {
-        "kind": {
-          "const": "value"
-        },
-        "value": {
-          "$ref": "#/$defs/Value"
-        }
-      },
-      "required": [
-        "kind",
         "value"
       ],
       "additionalProperties": false
@@ -1202,7 +1246,7 @@
           "type": "array",
           "description": "Data classification labels. A set.",
           "items": {
-            "$ref": "#/$defs/Label"
+            "$ref": "#/$defs/Slug"
           },
           "minItems": 1,
           "uniqueItems": true,
@@ -1236,8 +1280,8 @@
       "properties": {
         "file": {
           "type": "string",
-          "description": "Path relative to the project root.",
-          "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?!(.*/)?\\.\\.(/|$)).+$"
+          "description": "Path relative to the project root, with forward slashes.",
+          "pattern": "^(?!/)(?![A-Za-z]:)(?!(.*/)?\\.\\.(/|$))[^\\\\]+$"
         },
         "line": {
           "type": "integer",
@@ -1259,59 +1303,52 @@
       "description": "Where data leaves the pipeline, discriminated by kind.",
       "oneOf": [
         {
-          "$ref": "#/$defs/ExternalNetworkSink"
+          "type": "object",
+          "description": "Any host outside the runner.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "externalNetwork"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/ArtifactRegistrySink"
+          "type": "object",
+          "description": "A package or artefact registry such as npm.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "artifactRegistry"
+            },
+            "name": {
+              "$ref": "#/$defs/NonEmptyString"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/LogSink"
+          "type": "object",
+          "description": "The run log.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "log"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
         }
       ]
-    },
-    "ExternalNetworkSink": {
-      "type": "object",
-      "description": "Any host outside the runner.",
-      "properties": {
-        "kind": {
-          "const": "externalNetwork"
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "additionalProperties": false
-    },
-    "ArtifactRegistrySink": {
-      "type": "object",
-      "description": "A package or artefact registry such as npm.",
-      "properties": {
-        "kind": {
-          "const": "artifactRegistry"
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1
-        }
-      },
-      "required": [
-        "kind",
-        "name"
-      ],
-      "additionalProperties": false
-    },
-    "LogSink": {
-      "type": "object",
-      "description": "The run log.",
-      "properties": {
-        "kind": {
-          "const": "log"
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "additionalProperties": false
     },
     "Override": {
       "type": "object",
@@ -1319,8 +1356,8 @@
       "properties": {
         "path": {
           "type": "string",
-          "description": "A JSON Pointer relative to the node.",
-          "pattern": "^(/[^/]*)*$"
+          "description": "A non-empty JSON Pointer relative to the node; `~` is escaped as ~0 and `/` as ~1.",
+          "pattern": "^(/([^/~]|~[01])*)+$"
         },
         "value": {
           "$ref": "#/$defs/AttrValue"
