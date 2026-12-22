@@ -929,5 +929,5 @@ The biggest risks are tooling friction (jsii, schema codegen) rather than design
 - [ ] **Name.** “PDK” is already used by Puppet (Puppet Development Kit) and Extism (plug-in development kits). Libraries publish as pipeline-dev-kit (already owned on npm) to avoid the clash; the CLI binary stays pdk. Check whether pdk on PATH conflicts for users who also have Puppet installed.
 - [ ] **Governance.** Is this a personal open-source project or intended for a foundation later? It affects the CLA/DCO choice and the release signing identity.
 - [ ] **Package names.** Claim `pipeline-dev-kit` on PyPI, NuGet and crates.io, confirm the Maven group ID `dev.joss`, and choose the Go module path.
-- [ ] **IR format.** This spec chooses JSON Schema (ADR 003). Confirm, or switch to protobuf definitions serialised as proto3 JSON before WP03 starts.
+- [x] **IR format.** This spec chooses JSON Schema (ADR 003). Confirm, or switch to protobuf definitions serialised as proto3 JSON before WP03 starts. Confirmed by the project owner on 2026-12-22: JSON Schema (ADR 003).
 - [ ] **Jenkins priority.** Confirm Jenkins as the second target, ahead of GitLab CI.
