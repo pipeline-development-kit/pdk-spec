@@ -1,6 +1,7 @@
 # Release workflow for pdk-spec (WP-03, ADR 015). On a `v<version>` tag it
-# runs `just ci`, then builds the deterministic schema and fixture tarball and
-# attaches it and its checksum to the GitHub release for the tag.
+# runs `just ci`, checks the tagged commit is on main, builds the deterministic
+# schema and fixture tarball and creates the GitHub release with it and its
+# checksum. Re-releasing an existing tag fails.
 # Hand-written until WP24 moves this repository's CI onto pdk.
 name: release
 
@@ -44,20 +45,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3  # v4.0.0
+      - name: Check the tagged commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - name: Build the release tarball
         run: just release-tarball "${GITHUB_REF_NAME#v}"
-      - name: Upload the tarball and checksum to the release
+      - name: Create the release with the tarball and checksum
         env:
           GH_TOKEN: ${{ github.token }}
+        # `gh release create` fails if the release already exists, so a tag is
+        # never re-released and published assets are never replaced.
         run: |
           set -euo pipefail
-          files=(
-            "dist/pdk-spec-${GITHUB_REF_NAME#v}.tar.gz"
-            "dist/pdk-spec-${GITHUB_REF_NAME#v}.tar.gz.sha256"
-          )
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "${files[@]}" --verify-tag --title "$GITHUB_REF_NAME" --notes "pdk-spec $GITHUB_REF_NAME: schemas and conformance fixtures."
-          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes "pdk-spec $GITHUB_REF_NAME: schemas and conformance fixtures." "dist/pdk-spec-${GITHUB_REF_NAME#v}.tar.gz" "dist/pdk-spec-${GITHUB_REF_NAME#v}.tar.gz.sha256"
