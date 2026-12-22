@@ -170,6 +170,12 @@ class IrSchemaTests(NoNetworkTestCase):
                     self.assertEqual(branch["type"], "object")
                     self.assertIn("const", branch["properties"]["kind"])
 
+    def test_concat_part_branches_equal_value_branches_without_concat(self):
+        """ConcatPart is Value minus concat; the inline copies must not drift."""
+        defs = self.schema["$defs"]
+        expected = [b for b in defs["Value"]["oneOf"] if b["properties"]["kind"]["const"] != "concat"]
+        self.assertEqual(defs["ConcatPart"]["oneOf"], expected)
+
     def test_output_value_description_states_the_step_rule(self):
         branch = next(b for b in self.schema["$defs"]["Value"]["oneOf"]
                       if b["properties"]["kind"]["const"] == "output")
