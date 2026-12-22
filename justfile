@@ -32,13 +32,16 @@ e2e:
 mutants:
     @echo "mutants: nothing to do in pdk-spec yet"
 
-# Markdown lint, JSON well-formedness, the schema-subset lint (ADR 004, ADR 017)
-# and canonical form of every conformance IR fixture (ADR 016).
+# Markdown lint, JSON well-formedness, the schema-subset lint (ADR 004, ADR 017),
+# canonical form of every conformance IR fixture (ADR 016), and the justfile
+# check that `ci` runs every gate without ignoring errors (pins `test` from
+# outside the suite `test` runs).
 lint:
     node_modules/.bin/markdownlint-cli2
     .venv/bin/python3 scripts/check_json.py .
     .venv/bin/python3 scripts/lint_schema_subset.py schema
     .venv/bin/python3 scripts/canonical_json.py --check conformance/*/*/ir.json
+    .venv/bin/python3 scripts/check_justfile.py
 
 # Generated IR types live where they are used, not here.
 codegen:
