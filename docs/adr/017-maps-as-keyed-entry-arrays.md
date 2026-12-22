@@ -25,6 +25,10 @@ Dialect attributes, which the core treats as opaque, are typed by `AttrValue`, a
 
 There are no floats and no nulls. `meta.overrides` uses `AttrValue` for override values too.
 
+A `list` attribute's `items` and a `map` attribute's `entries` may be empty: an empty list or map is a value in its own right, so these required arrays carry no `minItems`. This differs from "absent means empty" (ADR 016), which applies to optional fields: an optional `env`, `inputs` or `attrs` is absent when there is nothing to say, never an empty array.
+
+Unions tagged by `kind` (`Trigger`, `Step`, `Value`, `AttrValue`, `Sink`) are written as `oneOf` over inline object branches, never `$ref`s, so typify emits internally tagged enums; the subset lint enforces this (rule `oneOf-inline`).
+
 The subset lint rejects typed maps (`additionalProperties: {$ref}` or any other schema), open objects (`additionalProperties: true` or missing) and any `x-` extension other than `x-pdk-set` and `x-pdk-set-key`.
 
 ## Rejected alternative

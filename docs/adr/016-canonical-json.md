@@ -17,6 +17,10 @@ The canonical serialisation of an IR document (`pdk.out/ir.json` and every confo
 
 **Absent means empty.** An optional array or object is either absent or non-empty: the schema gives every optional array `minItems: 1`, so `"needs": []` is invalid and a job without dependencies omits `needs`. Each IR value then has exactly one canonical text, which lets pdk-ir (in pdk-cli, WP-04) map optional collections to empty-by-default fields and still round-trip every fixture byte for byte.
 
+Integers must lie within +-(2^53 - 1), the range every JSON implementation the IR crosses represents exactly; the canonicaliser rejects any other integer rather than rounding it.
+
+**Consequences.** pdk-ir (WP-04) owns three related behaviours the schema cannot express. It serialises with this canonical form and round-trips every fixture byte for byte. It enforces unique keys in keyed sets (ADR 017). And it decides how a reader for one minor version treats a document from a newer minor version of the same major version (for example a 1.0 reader meeting fields added in 1.1): canonical form says nothing about unknown fields, so that policy belongs to pdk-ir, not to this ADR.
+
 The reference implementation is `scripts/canonical_json.py` (`--check` and `--write`), which finds sets by walking the schema. A test asserts every `conformance/**/ir.json` is already canonical. Seeded property tests check that canonicalisation is idempotent and that reordering object keys or set elements does not change the output.
 
 ## Rejected alternative

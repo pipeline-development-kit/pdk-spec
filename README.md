@@ -71,7 +71,7 @@ app.synth()
 
 | Path | What it holds |
 | --- | --- |
-| [schema/ir/v1/ir.schema.json](schema/ir/v1/ir.schema.json) | The core IR, JSON Schema 2020-12, in the codegen-friendly subset of ADR 004 and ADR 017 |
+| [schema/ir/v1/ir.schema.json](schema/ir/v1/ir.schema.json) | The core IR, JSON Schema 2020-12, in the codegen-friendly subset of ADR 004 and ADR 017; `Value` only where evaluated at run time (ADR 018). It checks shape only: reference checks belong to pdk-ir and pdk-analysis |
 | [conformance/ir/](conformance/ir) | Valid IR cases, one directory each with `ir.json` and a `README.md` saying what the case pins down |
 | [conformance/ir-invalid/](conformance/ir-invalid) | Invalid IR cases; each `README.md` names the expected violation (keyword and JSON Pointer) |
 
