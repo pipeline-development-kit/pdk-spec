@@ -64,6 +64,7 @@ app.synth()
 | --- | --- |
 | [docs/spec.md](docs/spec.md) | The full project and implementation specification, including work packages and acceptance tests |
 | [docs/context.md](docs/context.md) | Design discussion and background: why the decisions were made, prior art, open threads |
+| [docs/orchestration.md](docs/orchestration.md) | How to run the implementation with Claude Code sessions: roles, waves, prompts and the WP issue setup |
 | [docs/adr/](docs/adr/README.md) | Architecture decision records |
 | [AGENTS.md](AGENTS.md) | Working agreement for implementing agents |
 
