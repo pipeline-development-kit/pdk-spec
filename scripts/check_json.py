@@ -3,7 +3,11 @@
 
 Rejects syntax errors and duplicate object keys. Prints one line per
 problem as `<path>:<line>:<column>: <message>` on stderr and exits 1 if
-any file is malformed. Stdlib only.
+any file is malformed. Syntax errors are reported where the parser stops;
+a duplicate key is reported at the opening brace of the object that
+contains it (the stdlib parser does not expose key positions). Skips
+`.git/`, `node_modules/` and the deliberately broken lint fixtures.
+Stdlib only.
 
 Usage: python3 scripts/check_json.py [ROOT]
 """
@@ -12,23 +16,51 @@ from __future__ import annotations
 
 import json
 import sys
+from json.decoder import JSONObject
+from json.scanner import py_make_scanner
 from pathlib import Path
 
-SKIPPED_DIRS = {".git", "node_modules", "target", "pdk.out"}
+SKIPPED_DIRS = {".git", "node_modules"}
 SKIPPED_PATHS = {("tests", "fixtures", "lint")}
 
 
 class DuplicateKey(ValueError):
-    pass
+    def __init__(self, key, doc=None, pos=0):
+        super().__init__(f"duplicate key {key!r}")
+        self.key = key
+        self.located = doc is not None
+        doc = doc or ""
+        self.lineno = doc.count("\n", 0, pos) + 1
+        self.colno = pos - (doc.rfind("\n", 0, pos) + 1) + 1
 
 
 def _reject_duplicates(pairs):
     seen = {}
     for key, value in pairs:
         if key in seen:
-            raise DuplicateKey(f"duplicate key {key!r}")
+            raise DuplicateKey(key)
         seen[key] = value
     return seen
+
+
+class _StrictDecoder(json.JSONDecoder):
+    """A decoder that knows where each object starts when a key repeats."""
+
+    def __init__(self):
+        super().__init__(object_pairs_hook=_reject_duplicates)
+
+        def parse_object(s_and_end, *args, **kwargs):
+            doc, end = s_and_end
+            try:
+                return JSONObject(s_and_end, *args, **kwargs)
+            except DuplicateKey as err:
+                if err.located:
+                    raise  # already located by the innermost object
+                raise DuplicateKey(err.key, doc, end - 1) from None
+
+        self.parse_object = parse_object
+        # The C scanner ignores parse_object; the pure-Python one honours it.
+        self.scan_once = py_make_scanner(self)
 
 
 def _is_skipped(relative: Path) -> bool:
@@ -52,11 +84,11 @@ def check_file(root: Path, relative: Path):
     except UnicodeDecodeError as err:
         return f"{relative.as_posix()}:1:1: not UTF-8 ({err.reason})"
     try:
-        json.loads(text, object_pairs_hook=_reject_duplicates)
+        _StrictDecoder().decode(text)
     except json.JSONDecodeError as err:
         return f"{relative.as_posix()}:{err.lineno}:{err.colno}: {err.msg}"
     except DuplicateKey as err:
-        return f"{relative.as_posix()}:1:1: {err}"
+        return f"{relative.as_posix()}:{err.lineno}:{err.colno}: {err}"
     return None
 
 
