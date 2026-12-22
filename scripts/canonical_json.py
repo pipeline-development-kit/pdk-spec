@@ -41,22 +41,51 @@ def _reject_duplicates(pairs):
     out = {}
     for key, value in pairs:
         if key in out:
-            raise CanonicalError(f"duplicate object key {key!r}")
+            raise CanonicalError(f"duplicate key {key!r} in one object")
         out[key] = value
     return out
 
 
 def _reject_constant(name):
-    raise CanonicalError(f"{name} is not valid JSON")
+    raise CanonicalError(f"invalid JSON: {name} is not a JSON value")
+
+
+# Integers must be exact IEEE-754 doubles, as RFC 8785 and every JSON
+# implementation the IR crosses (JavaScript, Rust, Java, Go) agree on.
+MAX_SAFE_INTEGER = 2**53 - 1
+
+
+def _parse_int(text: str) -> int:
+    # Check the length first so huge literals never reach int().
+    digits = text.lstrip("-")
+    if len(digits) > 16 or abs(int(text)) > MAX_SAFE_INTEGER:
+        raise CanonicalError(
+            f"integer out of range: {text[:24]}{'...' if len(text) > 24 else ''} "
+            f"is outside +-{MAX_SAFE_INTEGER}"
+        )
+    return int(text)
 
 
 def loads(data) -> Any:
-    """Parse JSON text or bytes, rejecting duplicate keys and NaN/Infinity."""
+    """Parse JSON text or bytes.
+
+    Rejects duplicate keys, NaN and Infinity, integers outside +-(2^53 - 1)
+    and malformed JSON or UTF-8, all as CanonicalError with a clear message.
+    """
     if isinstance(data, bytes):
-        data = data.decode("utf-8")
-    return json.loads(
-        data, object_pairs_hook=_reject_duplicates, parse_constant=_reject_constant
-    )
+        try:
+            data = data.decode("utf-8")
+        except UnicodeDecodeError as err:
+            raise CanonicalError(f"not UTF-8: byte {err.start}") from None
+    try:
+        return json.loads(
+            data,
+            object_pairs_hook=_reject_duplicates,
+            parse_constant=_reject_constant,
+            parse_int=_parse_int,
+        )
+    except json.JSONDecodeError as err:
+        raise CanonicalError(f"invalid JSON: {err.msg} at line {err.lineno} column {err.colno}") from None
 
 
 def load_ir_schema() -> dict:
@@ -84,9 +113,9 @@ def format_number(value) -> str:
     if isinstance(value, bool):
         raise TypeError("booleans are not numbers")
     if isinstance(value, int):
-        if abs(value) <= 2**53:
-            return str(value)
-        value = float(value)
+        if abs(value) > MAX_SAFE_INTEGER:
+            raise CanonicalError(f"integer out of range: {value} is outside +-{MAX_SAFE_INTEGER}")
+        return str(value)
     if not math.isfinite(value):
         raise CanonicalError("NaN and Infinity are not valid JSON")
     if value == 0:
@@ -161,48 +190,76 @@ def walk_sets(instance, visit: SetVisitor, schema: Optional[dict] = None) -> Non
     Arrays are visited after their elements, so visitors may reorder them.
     """
     root = schema if schema is not None else load_ir_schema()
-    _walk(instance, root, root, "", visit, set())
+    _walk(instance, root, root, "", "#", visit, set())
 
 
-def _walk(instance, schema_node, root, pointer, visit, defs_seen):
+def _kind_branch(schema_node: dict, instance, root: dict) -> Optional[int]:
+    """The index of the oneOf branch whose `kind` const matches the instance."""
+    if not isinstance(instance, dict):
+        return None
+    for index, branch in enumerate(schema_node["oneOf"]):
+        resolved = _resolve(branch, root)
+        if resolved.get("properties", {}).get("kind", {}).get("const") == instance.get("kind"):
+            return index
+    return None
+
+
+def _walk(instance, schema_node, root, pointer, location, visit, seen):
+    """Walk instance and schema together.
+
+    `pointer` is the JSON Pointer into the instance; `location` the schema
+    location (`#/$defs/...`, extended by `/oneOf/<i>` for chosen branches).
+    `seen` collects the $ref targets and union branches the instance uses.
+    """
     if isinstance(schema_node, dict) and "$ref" in schema_node:
-        defs_seen.add(schema_node["$ref"])
+        location = schema_node["$ref"]
+        seen.add(location)
     schema_node = _resolve(schema_node, root)
     if not isinstance(schema_node, dict):
         return
     if "oneOf" in schema_node:
-        branch_ref = None
-        if isinstance(instance, dict):
-            for branch in schema_node["oneOf"]:
-                resolved = _resolve(branch, root)
-                if resolved.get("properties", {}).get("kind", {}).get(
-                    "const"
-                ) == instance.get("kind"):
-                    branch_ref = branch
-                    break
-        if branch_ref is not None:
-            _walk(instance, branch_ref, root, pointer, visit, defs_seen)
+        index = _kind_branch(schema_node, instance, root)
+        if index is not None:
+            branch_location = f"{location}/oneOf/{index}"
+            seen.add(branch_location)
+            _walk(instance, schema_node["oneOf"][index], root, pointer, branch_location, visit, seen)
         return
     if isinstance(instance, dict):
         for name, sub in schema_node.get("properties", {}).items():
             if name in instance:
-                child = pointer + "/" + name.replace("~", "~0").replace("/", "~1")
-                _walk(instance[name], sub, root, child, visit, defs_seen)
+                token = name.replace("~", "~0").replace("/", "~1")
+                _walk(instance[name], sub, root, f"{pointer}/{token}",
+                      f"{location}/properties/{token}", visit, seen)
     elif isinstance(instance, list):
         items = schema_node.get("items")
         if items is not None:
             for index, element in enumerate(instance):
-                _walk(element, items, root, f"{pointer}/{index}", visit, defs_seen)
+                _walk(element, items, root, f"{pointer}/{index}", f"{location}/items", visit, seen)
         if schema_node.get("x-pdk-set") is True or "x-pdk-set-key" in schema_node:
             visit(pointer, instance, schema_node)
 
 
 def defs_visited(instance, schema: Optional[dict] = None) -> set:
-    """The `#/$defs/...` references an instance exercises (for coverage tests)."""
+    """The $defs and union branches an instance exercises (for coverage tests).
+
+    Locations look like `#/$defs/Job` and `#/$defs/Trigger/oneOf/3`.
+    """
     root = schema if schema is not None else load_ir_schema()
     seen: set = set()
-    _walk(instance, root, root, "", lambda *_: None, seen)
+    _walk(instance, root, root, "", "#", lambda *_: None, seen)
     return seen
+
+
+def schema_locations(schema: Optional[dict] = None) -> set:
+    """Every $defs entry and every oneOf branch under them, as defs_visited names them."""
+    root = schema if schema is not None else load_ir_schema()
+    out = set()
+    for name, definition in root.get("$defs", {}).items():
+        location = f"#/$defs/{name}"
+        out.add(location)
+        for index, _ in enumerate(definition.get("oneOf", [])):
+            out.add(f"{location}/oneOf/{index}")
+    return out
 
 
 def _set_sort_key(array_schema: dict) -> Callable:
@@ -273,11 +330,11 @@ def main(argv=None) -> int:
     schema = load_ir_schema()
     status = 0
     for path in args.files:
-        data = path.read_bytes()
         try:
+            data = path.read_bytes()
             canonical = canonicalise(loads(data), schema)
-        except (CanonicalError, ValueError) as err:
-            print(f"{path}: {err}", file=sys.stderr)
+        except (CanonicalError, OSError) as err:
+            print(f"{path}: error: {err}", file=sys.stderr)
             status = 1
             continue
         if canonical == data:
