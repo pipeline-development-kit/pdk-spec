@@ -28,7 +28,6 @@ app.synth()
 
 `pdk` is the command-line tool. You install it once (a single binary) and run it in your project; it is separate from the `pipeline-dev-kit` library you import in code.
 
-
 | Command | Purpose |
 | --- | --- |
 | `pdk init` | Scaffold a project from a template |

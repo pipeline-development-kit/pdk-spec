@@ -4,8 +4,8 @@ This file records the design discussion that led to the specification (December 
 
 Working copies:
 
-- Specification (Claude Doc): https://claude.ai/artifact/HJVyyxpFYDF6WZxEupDqss (exported to `docs/spec.md`)
-- Architecture whiteboard: https://claude.ai/artifact/Y5zZB7twQscWRf3wAx7BVd
+- Specification (Claude Doc): <https://claude.ai/artifact/HJVyyxpFYDF6WZxEupDqss> (exported to `docs/spec.md`)
+- Architecture whiteboard: <https://claude.ai/artifact/Y5zZB7twQscWRf3wAx7BVd>
 
 ## The idea
 
