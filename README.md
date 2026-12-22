@@ -4,7 +4,7 @@ The specification for **pdk**, the pipeline development kit.
 
 **pdk** is a pipeline development kit: write CI/CD pipelines as typed constructs in your project's own language, govern them once with Cedar policies, and synthesise them to engine-native files. GitHub Actions is the first target; Jenkins follows.
 
-> Status: specification stage. This repository holds the specification, the architecture decisions and (from WP03) the shared JSON Schemas and conformance fixtures that every other pdk repository pins.
+> Status: specification stage. This repository holds the specification, the architecture decisions and the shared JSON Schemas and conformance fixtures that every other pdk repository pins.
 
 ## How it works
 
@@ -67,9 +67,21 @@ app.synth()
 | [docs/adr/](docs/adr/README.md) | Architecture decision records |
 | [AGENTS.md](AGENTS.md) | Working agreement for implementing agents |
 
+## Schemas and conformance fixtures
+
+| Path | What it holds |
+| --- | --- |
+| [schema/ir/v1/ir.schema.json](schema/ir/v1/ir.schema.json) | The core IR, JSON Schema 2020-12, in the codegen-friendly subset of ADR 004 and ADR 017 |
+| [conformance/ir/](conformance/ir) | Valid IR cases, one directory each with `ir.json` and a `README.md` saying what the case pins down |
+| [conformance/ir-invalid/](conformance/ir-invalid) | Invalid IR cases; each `README.md` names the expected violation (keyword and JSON Pointer) |
+
+Every fixture `ir.json` is in canonical form (ADR 016): RFC 8785 with set-valued arrays sorted, UTF-8, no trailing newline. Rewrite a fixture into canonical form with `.venv/bin/python3 scripts/canonical_json.py --write <file>` and validate one with `.venv/bin/python3 scripts/ir_validate.py <file>`.
+
 ## Development
 
-`just` is the entry point. Run `just bootstrap` once to install the pinned lint tooling (Bun, Node 22 LTS and Python 3 are required; markdownlint-cli2 runs on Node, see ADR 012), then `just ci` to run exactly what CI runs: the Markdown lint, the JSON well-formedness check and the tests. `just --list` shows every recipe.
+`just` is the entry point. Run `just bootstrap` once to install the pinned tooling (Bun, Node 22 LTS and Python 3.9 or later are required; markdownlint-cli2 runs on Node, see ADR 012, and the Python test and lint dependencies are installed into `.venv/` from the hash-pinned `requirements-dev.txt`). Then run `just ci` to run exactly what CI runs: the Markdown lint, the JSON well-formedness check, the schema-subset lint, the canonical-form check on conformance fixtures, and the tests. `just --list` shows every recipe.
+
+`just release-tarball <version>` builds `dist/pdk-spec-<version>.tar.gz` and its `.sha256` deterministically (ADR 015). Pushing a `v<version>` tag runs `.github/workflows/release.yml`, which attaches both files to the GitHub release. `just codegen` has nothing to do here: the Rust and TypeScript IR types are generated in `pdk-cli` and `pdk-constructs`.
 
 ## Licence
 

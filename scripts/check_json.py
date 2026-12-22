@@ -6,7 +6,7 @@ problem as `<path>:<line>:<column>: <message>` on stderr and exits 1 if
 any file is malformed. Syntax errors are reported where the parser stops;
 a duplicate key is reported at the opening brace of the object that
 contains it (the stdlib parser does not expose key positions). Skips
-`.git/`, `node_modules/` and the deliberately broken lint fixtures.
+`.git/`, `node_modules/`, `.venv/`, `dist/` and the deliberately broken lint fixtures.
 Stdlib only.
 
 Usage: python3 scripts/check_json.py [ROOT]
@@ -20,7 +20,7 @@ from json.decoder import JSONObject
 from json.scanner import py_make_scanner
 from pathlib import Path
 
-SKIPPED_DIRS = {".git", "node_modules"}
+SKIPPED_DIRS = {".git", "node_modules", ".venv", "dist"}
 SKIPPED_PATHS = {("tests", "fixtures", "lint")}
 
 
