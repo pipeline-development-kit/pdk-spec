@@ -176,6 +176,23 @@ class SchemaSubsetLintTests(unittest.TestCase):
         schema = mutate(lambda s: s["properties"]["env"].update({"x-pdk-set-key": "id"}))
         self.assertRejected(schema, "set-key", "/properties/env")
 
+    def test_lint_rejects_set_annotation_that_is_not_true(self):
+        schema = mutate(lambda s: s["properties"]["names"].update({"x-pdk-set": False}))
+        schema["properties"]["names"].pop("uniqueItems")
+        self.assertRejected(schema, "set-annotation", "/properties/names")
+
+    def test_lint_rejects_set_key_on_a_non_array(self):
+        schema = mutate(lambda s: s["properties"]["env"].update(type="string"))
+        self.assertRejected(schema, "set-key", "/properties/env")
+
+    def test_lint_rejects_set_key_whose_key_property_is_not_a_string(self):
+        schema = mutate(lambda s: s["$defs"]["Entry"]["properties"].update(name={"type": "integer"}))
+        self.assertRejected(schema, "set-key", "/properties/env")
+
+    def test_lint_rejects_oneOf_branch_without_type_object(self):
+        schema = mutate(lambda s: s["$defs"]["Square"].pop("type"))
+        self.assertRejected(schema, "oneOf-kind", "/$defs/Shape/oneOf/1")
+
     def test_lint_requires_2020_12_dollar_schema(self):
         schema = mutate(lambda s: s.update({"$schema": "http://json-schema.org/draft-07/schema#"}))
         self.assertRejected(schema, "dollar-schema", "")

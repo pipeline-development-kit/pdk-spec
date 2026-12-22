@@ -21,6 +21,29 @@ def job_block(text: str, job: str) -> str:
     return match.group(1)
 
 
+def job_permissions(block: str):
+    """The scopes under a job's `permissions:` key, as stripped lines.
+
+    Returns None if the job has no block-form permissions (an inline value such
+    as `permissions: write-all` is returned as a one-item list of that value).
+    """
+    lines = block.splitlines()
+    for index, line in enumerate(lines):
+        match = re.match(r"^    permissions:\s*(.*?)\s*$", line)
+        if not match:
+            continue
+        if match.group(1):
+            return [match.group(1)]
+        scopes = []
+        for scope in lines[index + 1:]:
+            if scope.strip() and not scope.startswith("      "):
+                break
+            if scope.strip():
+                scopes.append(scope.strip())
+        return scopes
+    return None
+
+
 class ReleaseWorkflowTests(unittest.TestCase):
     def setUp(self):
         self.assertTrue(WORKFLOW.is_file(), f"{WORKFLOW} is missing")
@@ -32,19 +55,21 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("branches", on)
         self.assertNotIn("pull_request", on)
 
-    def test_top_level_permissions_grant_nothing(self):
-        self.assertRegex(self.text, r"(?m)^permissions:\s*\{\}\s*$")
+    def test_top_level_permissions_are_exactly_empty(self):
+        top = re.findall(r"(?m)^permissions:(.*)$", self.text)
+        self.assertEqual([t.strip() for t in top], ["{}"])
+        self.assertEqual(top_level_block(self.text, "permissions").strip(), "")
 
     def test_jobs_are_verify_then_publish(self):
         jobs = top_level_block(self.text, "jobs")
         self.assertEqual(re.findall(r"(?m)^  ([\w-]+):\s*$", jobs), ["verify", "publish"])
         self.assertRegex(job_block(self.text, "publish"), r"(?m)^    needs:\s*verify\s*$")
 
-    def test_only_publish_has_contents_write(self):
-        verify = job_block(self.text, "verify")
-        publish = job_block(self.text, "publish")
-        self.assertRegex(verify, r"(?m)^    permissions:\s*\n      contents:\s*read\s*$")
-        self.assertRegex(publish, r"(?m)^    permissions:\s*\n      contents:\s*write\s*$")
+    def test_verify_permissions_are_exactly_contents_read(self):
+        self.assertEqual(job_permissions(job_block(self.text, "verify")), ["contents: read"])
+
+    def test_publish_permissions_are_exactly_contents_write(self):
+        self.assertEqual(job_permissions(job_block(self.text, "publish")), ["contents: write"])
         self.assertEqual(self.text.count("contents: write"), 1)
 
     def test_verify_runs_just_bootstrap_then_just_ci(self):

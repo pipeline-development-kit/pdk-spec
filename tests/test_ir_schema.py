@@ -182,9 +182,47 @@ class IrSchemaTests(NoNetworkTestCase):
             with self.subTest(ref=ref):
                 self.assertTrue(ref.startswith("#/$defs/"))
 
-    def test_validation_never_retrieves_a_remote_ref(self):
+    def record_retrievals(self):
+        """Record calls to the validator's retrieve hook and to urlopen.
+
+        The hook is wrapped (it still refuses); urlopen is replaced so that a
+        fetch is recorded rather than failing into Unresolvable.
+        """
+        import jsonschema.validators
+        import urllib.request
+        from unittest import mock
+
+        calls = {"retrieve": [], "urlopen": []}
+        refuse = self.ir_validate._refuse_retrieval
+
+        def recording_retrieve(uri):
+            calls["retrieve"].append(uri)
+            return refuse(uri)
+
+        def recording_urlopen(target, *args, **kwargs):
+            calls["urlopen"].append(getattr(target, "full_url", target))
+            raise OSError("urlopen called during validation")
+
+        for patcher in [
+            mock.patch.object(self.ir_validate, "_refuse_retrieval", recording_retrieve),
+            mock.patch.object(urllib.request, "urlopen", recording_urlopen),
+            mock.patch.object(jsonschema.validators, "urlopen", recording_urlopen),
+        ]:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return calls
+
+    def test_validating_every_fixture_retrieves_nothing(self):
+        calls = self.record_retrievals()
+        validator = self.ir_validate.make_validator(self.schema)
+        for case in case_dirs("ir") + case_dirs("ir-invalid"):
+            self.ir_validate.validate(self.load(case), validator)
+        self.assertEqual(calls, {"retrieve": [], "urlopen": []})
+
+    def test_a_remote_ref_goes_to_the_refusing_hook_and_never_to_urlopen(self):
         from referencing.exceptions import Unresolvable
 
+        calls = self.record_retrievals()
         schema = dict(self.schema)
         schema["properties"] = dict(schema["properties"])
         schema["properties"]["remote"] = {"$ref": "https://example.invalid/remote.json"}
@@ -193,6 +231,8 @@ class IrSchemaTests(NoNetworkTestCase):
         doc["remote"] = 1
         with self.assertRaises(Unresolvable):
             list(validator.iter_errors(doc))
+        self.assertEqual(calls["urlopen"], [], "validation tried to fetch over the network")
+        self.assertEqual(calls["retrieve"], ["https://example.invalid/remote.json"])
 
     def test_cli_prints_keyword_and_pointer_and_exits_1(self):
         import contextlib
