@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+import tempfile
 import unittest
 
 from tests.helpers import REPO_ROOT, just_dump, recipe_body_text, run
@@ -19,11 +21,19 @@ class MarkdownLintTests(unittest.TestCase):
         )
 
     def test_markdown_lint_fails_on_violating_fixture(self):
-        result = run(
-            [str(MARKDOWNLINT), "--no-globs", "tests/fixtures/lint/bad.md"]
-        )
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("bad.md", result.stdout + result.stderr)
+        # The repository config ignores tests/fixtures/lint/ so the repo-wide
+        # run stays green; lint a copy elsewhere with the same config instead.
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copy(REPO_ROOT / "tests" / "fixtures" / "lint" / "bad.md", tmp)
+            result = run(
+                [str(MARKDOWNLINT), "--config", str(CONFIG), "--no-globs", "bad.md"],
+                cwd=tmp,
+            )
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertIn("bad.md", output)
+        for rule in ["MD009", "MD012", "MD018", "MD026"]:
+            self.assertIn(rule, output)
 
     def test_repository_markdown_passes_lint(self):
         result = run([str(MARKDOWNLINT)])
