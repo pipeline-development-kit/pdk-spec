@@ -6,14 +6,16 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# Install toolchains and pinned validators.
+# Install toolchains and pinned validators (Bun packages, and Python packages into .venv).
 bootstrap:
     bun install --frozen-lockfile
+    python3 -m venv .venv
+    .venv/bin/python3 -m pip install --disable-pip-version-check --quiet --require-hashes -r requirements-dev.txt
 
 # Run every unit, property and repository test.
 test:
-    python3 -m unittest discover -s tests -t .
-    python3 -m unittest scripts/test_create_wp_issues.py
+    .venv/bin/python3 -m unittest discover -s tests -t .
+    .venv/bin/python3 -m unittest scripts/test_create_wp_issues.py
 
 # Run everything, ignoring the affected-only filter (same as `test` here).
 test-all: test
@@ -30,10 +32,21 @@ e2e:
 mutants:
     @echo "mutants: nothing to do in pdk-spec yet"
 
-# Markdown lint and JSON well-formedness (schema-subset lint arrives with WP03).
+# Markdown lint, JSON well-formedness, the schema-subset lint (ADR 004, ADR 017)
+# and canonical form of every conformance IR fixture (ADR 016).
 lint:
     node_modules/.bin/markdownlint-cli2
-    python3 scripts/check_json.py .
+    .venv/bin/python3 scripts/check_json.py .
+    .venv/bin/python3 scripts/lint_schema_subset.py schema
+    .venv/bin/python3 scripts/canonical_json.py --check conformance/*/*/ir.json
+
+# Generated IR types live where they are used, not here.
+codegen:
+    @echo "codegen: nothing to generate in pdk-spec; Rust types are generated in pdk-cli (WP-04) and TypeScript types in pdk-constructs (WP-06) from the vendored schema"
+
+# Build dist/pdk-spec-<version>.tar.gz and its .sha256 (ADR 015). Version has no leading v.
+release-tarball $version:
+    python3 scripts/release_tarball.py "$version"
 
 # Exactly what CI runs, in the same order.
 ci: lint test

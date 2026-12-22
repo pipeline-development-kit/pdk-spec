@@ -19,5 +19,8 @@ Each file records one decision. To change a decision, add a new ADR that superse
 | [013](013-package-naming.md) | Libraries publish as one jsii package, `pipeline-dev-kit` (owned on npm), with submodules `github`, `jenkins` and `patterns` |
 | [014](014-polyrepo.md) | One repository per released component |
 | [015](015-spec-lock-and-release-tarball.md) | Consumers pin `pdk-spec` releases in `spec.lock` and vendor them with `scripts/sync-spec.sh` (proposed) |
+| [016](016-canonical-json.md) | Canonical IR serialisation is RFC 8785 (JCS) with set-valued arrays sorted (proposed) |
+| [017](017-maps-as-keyed-entry-arrays.md) | Maps are keyed entry arrays (proposed) |
+| [018](018-value-only-where-evaluated-at-run-time.md) | Value only where evaluated at run time (proposed) |
 
 New ADRs use the next free number and the same template: Status, Date, Decision, Rejected alternative, Reason.

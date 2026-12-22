@@ -2,3 +2,5 @@
 node_modules/
 target/
 pdk.out/
+.venv/
+dist/
