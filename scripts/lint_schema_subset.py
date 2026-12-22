@@ -19,6 +19,9 @@ Rules (each problem is reported as `<file>:#<json-pointer>: <rule>: <message>`):
   oneOf-kind             every `oneOf` branch is an object schema with a required
                          `kind` property holding a string `const`, and the consts
                          in one `oneOf` are distinct
+  oneOf-inline           `oneOf` branches are written inline, never as `$ref`, so
+                         typify emits internally tagged (`#[serde(tag = "kind")]`)
+                         enums rather than untagged ones
   set-annotation         `uniqueItems: true` and `x-pdk-set: true` appear together,
                          only on arrays of strings
   set-key                `x-pdk-set-key: "<prop>"` sits on an array whose items are
@@ -155,6 +158,8 @@ class _Linter:
         seen = {}
         for index, branch in enumerate(branches):
             where = f"{pointer}/oneOf/{index}"
+            if isinstance(branch, dict) and "$ref" in branch:
+                self.report(where, "oneOf-inline", "write kind-union branches inline, not as $ref")
             resolved = self.resolve(branch)
             if (
                 resolved is None
