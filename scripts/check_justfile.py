@@ -5,14 +5,16 @@ Reads `just --dump --dump-format json` (or the file given with --dump-file)
 and reports each problem as `justfile: <where>: <message>` on stderr, exiting
 1 if there is any:
 
-  * `ci` depends on `lint` then `test`;
-  * the shell runs with `-euo pipefail`;
-  * `test` and `lint` each run every pinned line below, verbatim, as a line
-    of their own;
-  * no body line of any recipe in `ci`'s dependency closure ignores errors
-    (a `-` prefix, or `||`).
+  * every recipe in `ci`'s dependency closure has a pinned body and pinned
+    dependencies below, and matches them exactly (every line, in order);
+  * no recipe in the closure is a shebang recipe or has the `[script]`
+    attribute, since those ignore the `set shell` flags;
+  * the shell runs with `-euo pipefail`.
 
-`lint` runs this script, so the checks on the `test` recipe live outside the
+just renders the `-` (ignore errors) and `@` prefixes inside the line text,
+so exact bodies also reject `-cmd`, `cmd || true` and `cmd; true`.
+
+`lint` runs this script, so the pins on the `test` recipe live outside the
 suite that `test` runs. tests/test_check_justfile.py pins this script's line
 in `lint` from the other side. Stdlib only.
 
@@ -26,21 +28,27 @@ import subprocess
 import sys
 from pathlib import Path
 
-CI_DEPENDENCIES = ["lint", "test"]
 SHELL = {"command": "bash", "arguments": ["-euo", "pipefail", "-c"]}
 
-PINNED_LINES = {
-    "test": [
-        ".venv/bin/python3 -m unittest discover -s tests -t .",
-        ".venv/bin/python3 -m unittest scripts/test_create_wp_issues.py",
-    ],
-    "lint": [
-        "node_modules/.bin/markdownlint-cli2",
-        ".venv/bin/python3 scripts/check_json.py .",
-        ".venv/bin/python3 scripts/lint_schema_subset.py schema",
-        ".venv/bin/python3 scripts/canonical_json.py --check conformance/*/*/ir.json",
-        ".venv/bin/python3 scripts/check_justfile.py",
-    ],
+PINNED_BODIES = {
+    "ci": {"dependencies": ["lint", "test"], "body": []},
+    "lint": {
+        "dependencies": [],
+        "body": [
+            "node_modules/.bin/markdownlint-cli2",
+            ".venv/bin/python3 scripts/check_json.py .",
+            ".venv/bin/python3 scripts/lint_schema_subset.py schema",
+            ".venv/bin/python3 scripts/canonical_json.py --check conformance/*/*/ir.json",
+            ".venv/bin/python3 scripts/check_justfile.py",
+        ],
+    },
+    "test": {
+        "dependencies": [],
+        "body": [
+            ".venv/bin/python3 -m unittest discover -s tests -t .",
+            ".venv/bin/python3 -m unittest scripts/test_create_wp_issues.py",
+        ],
+    },
 }
 
 
@@ -56,6 +64,10 @@ def dependencies(recipe: dict) -> list:
     return [dep["recipe"] for dep in recipe.get("dependencies", [])]
 
 
+def attribute_names(recipe: dict) -> list:
+    return [a if isinstance(a, str) else next(iter(a), "") for a in recipe.get("attributes", [])]
+
+
 def closure(recipes: dict, root: str) -> list:
     seen, todo = [], [root]
     while todo:
@@ -67,30 +79,32 @@ def closure(recipes: dict, root: str) -> list:
     return seen
 
 
-def ignores_errors(line: str) -> bool:
-    return line.lstrip("@").startswith("-") or "||" in line
-
-
-def check(dump: dict) -> list:
+def check(dump: dict, pinned: dict = PINNED_BODIES) -> list:
     problems = []
     recipes = dump.get("recipes", {})
-    if "ci" not in recipes:
-        return [("ci", "recipe is missing")]
-    deps = dependencies(recipes["ci"])
-    if deps != CI_DEPENDENCIES:
-        problems.append(("ci", f"depends on {deps}, expected {CI_DEPENDENCIES}"))
     shell = dump.get("settings", {}).get("shell")
     if shell != SHELL:
         problems.append(("shell", f"is {shell}, expected {SHELL}"))
-    for name, pinned in PINNED_LINES.items():
-        lines = body_lines(recipes.get(name, {}))
-        for line in pinned:
-            if line not in lines:
-                problems.append((name, f"does not run: {line}"))
+    for name in pinned:
+        if name not in recipes:
+            problems.append((name, "recipe is missing"))
     for name in closure(recipes, "ci"):
-        for line in body_lines(recipes[name]):
-            if ignores_errors(line):
-                problems.append((name, f"ignores errors: {line}"))
+        recipe = recipes[name]
+        if recipe.get("shebang"):
+            problems.append((name, "is a shebang recipe, which ignores `set shell`"))
+        if "script" in attribute_names(recipe):
+            problems.append((name, "has a [script] attribute, which ignores `set shell`"))
+        if name not in pinned:
+            problems.append((name, "is in ci's closure but has no pinned body"))
+            continue
+        deps = dependencies(recipe)
+        if deps != pinned[name]["dependencies"]:
+            problems.append(
+                (name, f"depends on {deps}, expected {pinned[name]['dependencies']}")
+            )
+        lines = body_lines(recipe)
+        if lines != pinned[name]["body"]:
+            problems.append((name, f"body is {lines}, expected {pinned[name]['body']}"))
     return problems
 
 
