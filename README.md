@@ -28,7 +28,6 @@ app.synth()
 
 `pdk` is the command-line tool. You install it once (a single binary) and run it in your project; it is separate from the `pipeline-dev-kit` library you import in code.
 
-
 | Command | Purpose |
 | --- | --- |
 | `pdk init` | Scaffold a project from a template |
@@ -68,6 +67,10 @@ app.synth()
 | [docs/adr/](docs/adr/README.md) | Architecture decision records |
 | [AGENTS.md](AGENTS.md) | Working agreement for implementing agents |
 
+## Development
+
+`just` is the entry point. Run `just bootstrap` once to install the pinned lint tooling (Bun, Node 22 LTS and Python 3 are required; markdownlint-cli2 runs on Node, see ADR 012), then `just ci` to run exactly what CI runs: the Markdown lint, the JSON well-formedness check and the tests. `just --list` shows every recipe.
+
 ## Licence
 
-Apache-2.0 (see [ADR 011](docs/adr/011-apache-2-licence.md)). The `LICENSE` file is added to every repository in work package 01.
+Apache-2.0 (see [LICENSE](LICENSE) and [ADR 011](docs/adr/011-apache-2-licence.md)).

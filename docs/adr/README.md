@@ -18,5 +18,6 @@ Each file records one decision. To change a decision, add a new ADR that superse
 | [012](012-bun.md) | Bun for JavaScript installs, workspaces, scripts and tests (`bun test`) |
 | [013](013-package-naming.md) | Libraries publish as one jsii package, `pipeline-dev-kit` (owned on npm), with submodules `github`, `jenkins` and `patterns` |
 | [014](014-polyrepo.md) | One repository per released component |
+| [015](015-spec-lock-and-release-tarball.md) | Consumers pin `pdk-spec` releases in `spec.lock` and vendor them with `scripts/sync-spec.sh` (proposed) |
 
 New ADRs use the next free number and the same template: Status, Date, Decision, Rejected alternative, Reason.

@@ -1,0 +1,22 @@
+{
+  // Markdown lint gate for pdk-spec (WP-01). Every rule is on except those
+  // listed here, each with the reason.
+  "config": {
+    "default": true,
+    // Prose is not hard-wrapped; tables and long links make a limit noise.
+    "MD013": false,
+    // Empty table cells ("|  |") are used throughout the spec's tables.
+    "MD060": false,
+    // Each spec section has its own "Acceptance tests" subsection, so
+    // repeated headings are fine as long as siblings are unique.
+    "MD024": { "siblings_only": true }
+  },
+  "globs": ["**/*.md"],
+  "ignores": [
+    "node_modules/**",
+    // Deliberately broken fixture for the lint gate's own test.
+    "tests/fixtures/lint/**",
+    // Claude Code import stub ("@AGENTS.md"), not a document.
+    "CLAUDE.md"
+  ]
+}

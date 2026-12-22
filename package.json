@@ -1,0 +1,8 @@
+{
+  "name": "pdk-spec-tooling",
+  "private": true,
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "markdownlint-cli2": "0.24.2"
+  }
+}
