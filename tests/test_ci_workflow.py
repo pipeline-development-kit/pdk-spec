@@ -65,5 +65,33 @@ class CiWorkflowTests(unittest.TestCase):
                 self.assertRegex(line, PINNED_USES)
 
 
+WORKFLOWS = sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml"))
+SETUP_JUST = re.compile(
+    r"^(?P<indent> *)- uses: extractions/setup-just@\S+.*\n"
+    r"(?P=indent)  with:\n"
+    r"(?P=indent)    just-version: (?P<version>\S+) *$",
+    re.MULTILINE,
+)
+
+
+class JustVersionTests(unittest.TestCase):
+    """`check_justfile.py` parses `just --dump --dump-format json`, so a new
+    `just` release must not change that format under CI unannounced."""
+
+    def test_every_setup_just_step_pins_an_exact_version(self):
+        versions = []
+        for path in WORKFLOWS:
+            text = path.read_text(encoding="utf-8")
+            steps = text.count("uses: extractions/setup-just@")
+            pinned = SETUP_JUST.findall(text)
+            with self.subTest(workflow=path.name):
+                self.assertEqual(len(pinned), steps, "setup-just step without just-version")
+                for _indent, version in pinned:
+                    self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+                    versions.append(version)
+        self.assertGreater(len(versions), 0)
+        self.assertEqual(len(set(versions)), 1, f"workflows disagree: {versions}")
+
+
 if __name__ == "__main__":
     unittest.main()
