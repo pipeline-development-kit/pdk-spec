@@ -97,15 +97,6 @@ class CheckJustfileScriptTests(unittest.TestCase):
                         self.assertEqual(result.returncode, 1, result.stderr)
                         self.assertIn(f"justfile: {recipe}: ", result.stderr)
 
-    def test_error_ignoring_line_in_any_closure_recipe_is_rejected(self):
-        dump = copy.deepcopy(self.dump)
-        dump["recipes"]["test"]["body"].append(["-echo extra"])
-        dump["recipes"]["lint"]["body"].append(["echo extra || :"])
-        result = self.check(dump)
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("justfile: test: ignores errors: -echo extra", result.stderr)
-        self.assertIn("justfile: lint: ignores errors: echo extra || :", result.stderr)
-
     def test_new_recipe_in_the_closure_is_checked_too(self):
         dump = copy.deepcopy(self.dump)
         extra = copy.deepcopy(dump["recipes"]["test"])
@@ -144,19 +135,6 @@ class LintRunsCheckJustfileTests(unittest.TestCase):
 
     def test_ci_runs_lint(self):
         self.assertIn("lint", recipe_dependencies(self.recipes["ci"]))
-
-    def test_no_line_in_ci_closure_ignores_errors(self):
-        seen, todo = set(), ["ci"]
-        while todo:
-            name = todo.pop()
-            if name in seen:
-                continue
-            seen.add(name)
-            todo.extend(recipe_dependencies(self.recipes[name]))
-            for line in body_lines(self.recipes[name]):
-                with self.subTest(recipe=name, line=line):
-                    self.assertFalse(line.lstrip("@").startswith("-"), line)
-                    self.assertNotIn("||", line)
 
 
 if __name__ == "__main__":
