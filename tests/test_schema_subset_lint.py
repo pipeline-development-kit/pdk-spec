@@ -41,21 +41,32 @@ VALID = {
             "required": ["name", "value"],
             "additionalProperties": False,
         },
-        "Shape": {"oneOf": [{"$ref": "#/$defs/Circle"}, {"$ref": "#/$defs/Square"}]},
-        "Circle": {
-            "type": "object",
-            "properties": {"kind": {"const": "circle"}, "radius": {"type": "integer"}},
-            "required": ["kind", "radius"],
-            "additionalProperties": False,
-        },
-        "Square": {
-            "type": "object",
-            "properties": {"kind": {"const": "square"}, "side": {"type": "integer"}},
-            "required": ["kind", "side"],
-            "additionalProperties": False,
-        },
+        "Shape": {"oneOf": [
+            {
+                "type": "object",
+                "properties": {"kind": {"type": "string", "const": "circle"}, "radius": {"type": "integer"}},
+                "required": ["kind", "radius"],
+                "additionalProperties": False,
+            },
+            {
+                "type": "object",
+                "properties": {"kind": {"type": "string", "const": "square"}, "side": {"type": "integer"}},
+                "required": ["kind", "side"],
+                "additionalProperties": False,
+            },
+        ]},
     },
 }
+CIRCLE = "/$defs/Shape/oneOf/0"
+SQUARE = "/$defs/Shape/oneOf/1"
+
+
+def circle(s):
+    return s["$defs"]["Shape"]["oneOf"][0]
+
+
+def square(s):
+    return s["$defs"]["Shape"]["oneOf"][1]
 
 
 def mutate(fn):
@@ -83,7 +94,7 @@ class SchemaSubsetLintTests(unittest.TestCase):
 
     def test_lint_rejects_a_schema_containing_allOf(self):
         schema = mutate(lambda s: s["$defs"].update(
-            Both={"allOf": [{"$ref": "#/$defs/Circle"}, {"$ref": "#/$defs/Square"}]}))
+            Both={"allOf": [{"$ref": "#/$defs/Entry"}, {"$ref": "#/$defs/Entry"}]}))
         self.assertRejected(schema, "no-allOf", "/$defs/Both")
 
     def test_lint_rejects_an_object_schema_missing_additionalProperties_false(self):
@@ -108,33 +119,41 @@ class SchemaSubsetLintTests(unittest.TestCase):
         self.assertRejected(opaque, "unknown-extension", "/properties/attrs")
 
     def test_lint_rejects_if_then_else(self):
-        schema = mutate(lambda s: s["$defs"]["Circle"].update(
+        schema = mutate(lambda s: circle(s).update(
             {"if": {"required": ["radius"]}, "then": {"required": ["kind"]}, "else": {"required": []}}))
+        self.assertRejected(schema, "no-if-then-else", CIRCLE)
         for key in ("if", "then", "else"):
             with self.subTest(keyword=key):
-                self.assertRejected(schema, "no-if-then-else", "/$defs/Circle")
-        only_if = mutate(lambda s: s["$defs"]["Circle"].update({"if": {"required": ["radius"]}}))
-        self.assertRejected(only_if, "no-if-then-else", "/$defs/Circle")
+                alone = mutate(lambda s: circle(s).update({key: {"required": ["radius"]}}))
+                self.assertRejected(alone, "no-if-then-else", CIRCLE)
 
     def test_lint_rejects_oneOf_branch_that_is_not_an_object(self):
         schema = mutate(lambda s: s["$defs"]["Shape"]["oneOf"].append({"type": "string"}))
         self.assertRejected(schema, "oneOf-kind", "/$defs/Shape/oneOf/2")
 
     def test_lint_rejects_oneOf_branch_without_a_kind_const(self):
-        schema = mutate(lambda s: s["$defs"]["Square"]["properties"].update(kind={"type": "string"}))
-        self.assertRejected(schema, "oneOf-kind", "/$defs/Shape/oneOf/1")
+        schema = mutate(lambda s: square(s)["properties"].update(kind={"type": "string"}))
+        self.assertRejected(schema, "oneOf-kind", SQUARE)
 
     def test_lint_rejects_oneOf_branch_whose_kind_is_not_required(self):
-        schema = mutate(lambda s: s["$defs"]["Square"].update(required=["side"]))
-        self.assertRejected(schema, "oneOf-kind", "/$defs/Shape/oneOf/1")
+        schema = mutate(lambda s: square(s).update(required=["side"]))
+        self.assertRejected(schema, "oneOf-kind", SQUARE)
 
     def test_lint_rejects_duplicate_kind_consts_in_one_oneOf(self):
-        schema = mutate(lambda s: s["$defs"]["Square"]["properties"].update(kind={"const": "circle"}))
-        self.assertRejected(schema, "oneOf-kind", "/$defs/Shape/oneOf/1")
+        schema = mutate(lambda s: square(s)["properties"].update(kind={"type": "string", "const": "circle"}))
+        self.assertRejected(schema, "oneOf-kind", SQUARE)
+
+    def test_lint_rejects_ref_branches_in_kind_unions(self):
+        """Inline branches make typify emit `#[serde(tag = "kind")]` enums."""
+        def to_ref(s):
+            s["$defs"]["Square"] = s["$defs"]["Shape"]["oneOf"][1]
+            s["$defs"]["Shape"]["oneOf"][1] = {"$ref": "#/$defs/Square"}
+        schema = mutate(to_ref)
+        self.assertRejected(schema, "oneOf-inline", SQUARE)
 
     def test_lint_rejects_codegen_unfriendly_keywords(self):
         cases = {
-            "anyOf": [{"$ref": "#/$defs/Circle"}],
+            "anyOf": [{"$ref": "#/$defs/Entry"}],
             "not": {"type": "string"},
             "patternProperties": {"^x": {"type": "string"}},
             "dependentSchemas": {"a": {"required": ["b"]}},
@@ -190,8 +209,8 @@ class SchemaSubsetLintTests(unittest.TestCase):
         self.assertRejected(schema, "set-key", "/properties/env")
 
     def test_lint_rejects_oneOf_branch_without_type_object(self):
-        schema = mutate(lambda s: s["$defs"]["Square"].pop("type"))
-        self.assertRejected(schema, "oneOf-kind", "/$defs/Shape/oneOf/1")
+        schema = mutate(lambda s: square(s).pop("type"))
+        self.assertRejected(schema, "oneOf-kind", SQUARE)
 
     def test_lint_requires_2020_12_dollar_schema(self):
         schema = mutate(lambda s: s.update({"$schema": "http://json-schema.org/draft-07/schema#"}))

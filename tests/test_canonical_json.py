@@ -41,8 +41,9 @@ NUMBER_VECTORS = [
     (-0.0, "0"),
     (5e-324, "5e-324"),
     (1.7976931348623157e308, "1.7976931348623157e+308"),
-    (9007199254740992, "9007199254740992"),
-    (-9007199254740992, "-9007199254740992"),
+    (9007199254740992.0, "9007199254740992"),
+    (-9007199254740992.0, "-9007199254740992"),
+    (9007199254740991, "9007199254740991"),
     (295147905179352830000.0, "295147905179352830000"),
     (1e21, "1e+21"),
     (1e20, "100000000000000000000"),
@@ -91,6 +92,16 @@ class CanonicalJsonTests(unittest.TestCase):
             self.canonical.loads('{"a": 1, "a": 2}')
         with self.assertRaises(self.canonical.CanonicalError):
             self.canonical.loads('{"a": NaN}')
+
+    def test_integers_outside_the_exact_double_range_are_rejected(self):
+        for text in ["9007199254740992", "-9007199254740992", "123456789012345678901234567890"]:
+            with self.subTest(integer=text):
+                with self.assertRaises(self.canonical.CanonicalError) as caught:
+                    self.canonical.loads('{"a": ' + text + "}")
+                self.assertIn("integer out of range", str(caught.exception))
+        with self.assertRaises(self.canonical.CanonicalError):
+            self.canonical.format_number(2**53)
+        self.assertEqual(self.canonical.loads('{"a": 9007199254740991}'), {"a": 2**53 - 1})
 
     def test_every_conformance_ir_json_is_canonical(self):
         cases = case_dirs("ir") + case_dirs("ir-invalid")
@@ -183,7 +194,8 @@ class Adr016And017Tests(unittest.TestCase):
         self.assertRegex(text, r"(?m)^- Status: Proposed\s*$")
         self.assertRegex(text, r"(?m)^- Date: 2026-12-22\s*$")
         for phrase in ["RFC 8785", "`x-pdk-set`", "`x-pdk-set-key`", "UTF-8",
-                       "no trailing newline", "Absent means empty", "sorted keys, compact"]:
+                       "no trailing newline", "Absent means empty", "sorted keys, compact",
+                       "Consequences", "minor version", "pdk-ir (WP-04)"]:
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, flat)
 
@@ -192,7 +204,18 @@ class Adr016And017Tests(unittest.TestCase):
         self.assertRegex(text, r"(?m)^# ADR 017: Maps are keyed entry arrays")
         self.assertRegex(text, r"(?m)^- Status: Proposed\s*$")
         self.assertRegex(text, r"(?m)^- Date: 2026-12-22\s*$")
-        for phrase in ["ADR 004", "`additionalProperties: {$ref}`", "`AttrValue`", "pdk-ir"]:
+        for phrase in ["ADR 004", "`additionalProperties: {$ref}`", "`AttrValue`", "pdk-ir",
+                       "an empty list or map is a value"]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, flat)
+
+    def test_adr_018_value_only_where_evaluated_at_run_time_is_proposed(self):
+        text, flat = self.read("018-value-only-where-evaluated-at-run-time.md")
+        self.assertRegex(text, r"(?m)^# ADR 018: Value only where evaluated at run time")
+        self.assertRegex(text, r"(?m)^- Status: Proposed\s*$")
+        self.assertRegex(text, r"(?m)^- Date: 2026-12-22\s*$")
+        for phrase in ["`environment.name`", "`concurrency.group`", "`approval.group`", "`ref`",
+                       "`cron`", "matrix values", "every user-supplied string is a Value"]:
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, flat)
 

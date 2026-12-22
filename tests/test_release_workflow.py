@@ -105,6 +105,20 @@ class ReleaseWorkflowTests(unittest.TestCase):
             with self.subTest(line=line.strip()):
                 self.assertRegex(line, PINNED_USES)
 
+    def test_publish_never_overwrites_an_existing_release(self):
+        publish = job_block(self.text, "publish")
+        self.assertNotIn("--clobber", self.text)
+        self.assertNotIn("gh release upload", self.text)
+        self.assertNotIn("gh release view", self.text)
+        self.assertRegex(publish, r'gh release create "\$GITHUB_REF_NAME" .*--verify-tag')
+
+    def test_publish_checks_the_tagged_commit_is_on_main_before_building(self):
+        publish = job_block(self.text, "publish")
+        self.assertRegex(publish, r"(?m)^          fetch-depth: 0\s*$")
+        check = 'git merge-base --is-ancestor "$GITHUB_SHA" origin/main'
+        self.assertIn(check, publish)
+        self.assertLess(publish.index(check), publish.index("just release-tarball"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,6 +13,7 @@ import unittest
 
 from tests.helpers import IR_SCHEMA, NoNetworkTestCase, import_script
 from tests.ir_generator import IrGenerator, shuffle_keys
+from tests.ir_semantics import output_reference_problems
 
 BASE_SEED = 20261222
 ITERATIONS = 100
@@ -47,8 +48,11 @@ class IrPropertyTests(NoNetworkTestCase):
         seen = set()
         for seed in seeds():
             seen |= self.canonical.defs_visited(self.generate(seed), self.schema)
-        expected = {f"#/$defs/{name}" for name in self.schema["$defs"]}
-        self.assertEqual(sorted(expected - seen), [])
+        self.assertEqual(sorted(self.canonical.schema_locations(self.schema) - seen), [])
+
+    def test_generated_output_references_follow_the_reference_rule(self):
+        for seed in seeds():
+            self.assertEqual(output_reference_problems(self.generate(seed)), [], f"seed {seed}")
 
     def test_canonicalisation_is_idempotent(self):
         for seed in seeds():
@@ -92,7 +96,7 @@ class IrPropertyTests(NoNetworkTestCase):
                 rng.uniform(-1e3, 1e3),
                 rng.random() * 10 ** rng.randint(-30, 30),
                 float(rng.randint(-(2**53), 2**53)),
-                rng.randint(-(2**53), 2**53),
+                rng.randint(-(2**53) + 1, 2**53 - 1),
             ])
             text = self.canonical.format_number(value)
             self.assertEqual(float(text), float(value), text)

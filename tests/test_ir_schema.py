@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 
+from tests.ir_semantics import output_reference_problems
 from tests.helpers import (
     IR_SCHEMA,
     REPO_ROOT,
@@ -37,6 +38,7 @@ REQUIRED_POSITIVE_CASES = {
     "job-options",
     "meta-source-labels-sinks",
     "meta-overrides",
+    "environment-from-matrix",
 }
 REQUIRED_INVALID_CASES = {
     "unknown-field",
@@ -55,6 +57,11 @@ REQUIRED_INVALID_CASES = {
     "unversioned-dialect",
     "duplicate-env-name",
     "typed-map-env",
+    "override-empty-path",
+    "override-bad-escape",
+    "backslash-source-file",
+    "raw-string-environment-name",
+    "uppercase-runner",
 }
 
 
@@ -104,10 +111,100 @@ class IrSchemaTests(NoNetworkTestCase):
 
     def test_schema_defines_every_core_node_from_the_document_structure_table(self):
         for name in ["Stack", "Pipeline", "Trigger", "Job", "Step", "Value", "Meta",
-                     "DialectTrigger", "DialectStep", "AttrValue", "Override", "Sink"]:
+                     "AttrValue", "Override", "Sink"]:
             with self.subTest(definition=name):
                 self.assertIn(name, self.schema["$defs"])
         self.assertEqual(self.schema["required"], ["schemaVersion", "stacks"])
+        kinds = {b["properties"]["kind"]["const"]: b for b in self.schema["$defs"]["Trigger"]["oneOf"]}
+        self.assertEqual(set(kinds["dialect"]["required"]), {"kind", "dialect", "op"})
+        steps = {b["properties"]["kind"]["const"]: b for b in self.schema["$defs"]["Step"]["oneOf"]}
+        self.assertEqual(set(steps["dialect"]["required"]), {"id", "kind", "dialect", "op"})
+
+    def test_root_is_titled_assembly(self):
+        self.assertEqual(self.schema["title"], "Assembly")
+
+    def test_description_assigns_reference_checks_to_pdk_ir_and_pdk_analysis(self):
+        description = self.schema["description"]
+        for phrase in ["pdk-ir", "pdk-analysis", "E-REF-UNKNOWN", "unique node IDs"]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, description)
+
+    def test_values_only_where_evaluated_at_run_time(self):
+        """ADR 018: run-time fields are Values; generation-time fields are strings."""
+        defs = self.schema["$defs"]
+        kinds = lambda union: {b["properties"]["kind"]["const"]: b for b in defs[union]["oneOf"]}
+        is_value = lambda node: node.get("$ref") == "#/$defs/Value"
+        self.assertTrue(is_value(defs["Environment"]["properties"]["name"]))
+        self.assertTrue(is_value(defs["Concurrency"]["properties"]["group"]))
+        plain = {
+            "pipeline name": defs["Pipeline"]["properties"]["name"],
+            "approval group": defs["Approval"]["properties"]["group"],
+            "use ref": kinds("Step")["use"]["properties"]["ref"],
+            "cron": kinds("Trigger")["schedule"]["properties"]["cron"],
+            "branches": kinds("Trigger")["push"]["properties"]["branches"]["items"],
+            "paths": kinds("Trigger")["pullRequest"]["properties"]["paths"]["items"],
+            "tag patterns": kinds("Trigger")["tag"]["properties"]["patterns"]["items"],
+            "matrix values": defs["MatrixAxis"]["properties"]["values"]["items"],
+        }
+        for field, node in plain.items():
+            with self.subTest(field=field):
+                self.assertFalse(is_value(node))
+                resolved = defs[node["$ref"].rsplit("/", 1)[1]] if "$ref" in node else node
+                self.assertEqual(resolved["type"], "string")
+
+    def test_every_trigger_kind_may_carry_meta(self):
+        for branch in self.schema["$defs"]["Trigger"]["oneOf"]:
+            with self.subTest(kind=branch["properties"]["kind"]["const"]):
+                self.assertEqual(branch["properties"]["meta"], {"$ref": "#/$defs/Meta"})
+
+    def test_runner_pattern(self):
+        self.assertEqual(
+            self.schema["$defs"]["Job"]["properties"]["runner"]["pattern"], "^[a-z0-9][a-z0-9._-]*$"
+        )
+
+    def test_kind_unions_have_inline_branches_with_kind_consts(self):
+        for name in ["Trigger", "Step", "Value", "ConcatPart", "Sink", "AttrValue"]:
+            for index, branch in enumerate(self.schema["$defs"][name]["oneOf"]):
+                with self.subTest(union=name, branch=index):
+                    self.assertNotIn("$ref", branch)
+                    self.assertEqual(branch["type"], "object")
+                    self.assertIn("const", branch["properties"]["kind"])
+
+    def test_output_value_description_states_the_step_rule(self):
+        branch = next(b for b in self.schema["$defs"]["Value"]["oneOf"]
+                      if b["properties"]["kind"]["const"] == "output")
+        for phrase in ["containing job", "earlier step", "producing job", "E-REF-UNKNOWN"]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, branch["description"])
+
+    def test_each_string_constraint_is_defined_once(self):
+        """Shared patterns live in $defs, so codegen emits one newtype per pattern."""
+        patterns, min_lengths = [], []
+
+        def walk(node, pointer):
+            if isinstance(node, dict):
+                if isinstance(node.get("pattern"), str):
+                    patterns.append((node["pattern"], pointer))
+                if "minLength" in node:
+                    min_lengths.append(pointer)
+                for key, value in node.items():
+                    walk(value, f"{pointer}/{key}")
+            elif isinstance(node, list):
+                for index, value in enumerate(node):
+                    walk(value, f"{pointer}/{index}")
+
+        walk(self.schema, "")
+        seen = {}
+        for pattern, pointer in patterns:
+            with self.subTest(pattern=pattern):
+                self.assertNotIn(pattern, seen, f"{pointer} repeats {seen.get(pattern)}")
+                seen[pattern] = pointer
+        self.assertEqual(min_lengths, ["/$defs/NonEmptyString"])
+
+    def test_valid_fixtures_follow_the_output_reference_rule(self):
+        for case in case_dirs("ir"):
+            with self.subTest(case=case.name):
+                self.assertEqual(output_reference_problems(self.load(case)), [])
 
     def test_every_conformance_ir_fixture_validates(self):
         cases = case_dirs("ir")
@@ -129,14 +226,14 @@ class IrSchemaTests(NoNetworkTestCase):
                     self.assertEqual(names, ["README.md", "ir.json"])
                     self.assertRegex(case.name, r"^[a-z0-9-]+$")
 
-    def test_conformance_exercises_every_schema_definition(self):
-        """Every $defs entry (so every Trigger, Step, Value, AttrValue and Sink
-        kind, and both DialectOp forms) appears in at least one valid case."""
+    def test_conformance_exercises_every_definition_and_union_branch(self):
+        """Every $defs entry and every oneOf branch (so every Trigger, Step,
+        Value, ConcatPart, AttrValue and Sink kind) appears in a valid case."""
         seen = set()
         for case in case_dirs("ir"):
             seen |= self.canonical.defs_visited(self.load(case), self.schema)
-        expected = {f"#/$defs/{name}" for name in self.schema["$defs"]}
-        self.assertEqual(sorted(expected - seen), [], "definitions no case exercises")
+        self.assertEqual(sorted(self.canonical.schema_locations(self.schema) - seen), [],
+                         "definitions or branches no case exercises")
 
     def test_needs_from_output_token_matches_the_spec_example(self):
         case = REPO_ROOT / "conformance" / "ir" / "needs-from-output-token"
@@ -154,10 +251,31 @@ class IrSchemaTests(NoNetworkTestCase):
                 match = EXPECTED_VIOLATION.search(readme)
                 self.assertIsNotNone(match, "README has no `Expected violation:` line")
                 keyword, pointer = match.groups()
-                instance = self.load(case)
-                self.assertNotEqual(self.ir_validate.validate(instance, self.validator), [])
-                found = {(i.keyword, i.pointer) for i in self.ir_validate.explain(instance, self.validator)}
-                self.assertIn((keyword, pointer), found)
+                issues = self.ir_validate.validate(self.load(case), self.validator)
+                self.assertIn((keyword, pointer), {(i.keyword, i.pointer) for i in issues})
+                self.assertNotIn("oneOf", {i.keyword for i in issues if i.pointer != pointer},
+                                 "errors are reported inside the branch chosen by kind")
+
+    def test_errors_are_reported_inside_the_branch_chosen_by_kind(self):
+        case = REPO_ROOT / "conformance" / "ir-invalid" / "dialect-op-missing-op"
+        issues = self.ir_validate.validate(self.load(case), self.validator)
+        self.assertEqual([(i.keyword, i.pointer) for i in issues],
+                         [("required", "/stacks/0/pipelines/0/jobs/0/steps/1")])
+        self.assertIn("'op'", issues[0].message)
+
+    def test_unknown_kind_is_one_issue_naming_the_known_kinds(self):
+        case = REPO_ROOT / "conformance" / "ir-invalid" / "unknown-step-kind"
+        issues = self.ir_validate.validate(self.load(case), self.validator)
+        self.assertEqual([(i.keyword, i.pointer) for i in issues],
+                         [("oneOf", "/stacks/0/pipelines/0/jobs/0/steps/0")])
+        for phrase in ["'shell'", "'run'", "'use'", "'dialect'"]:
+            self.assertIn(phrase, issues[0].message)
+
+    def test_a_non_object_where_a_union_is_expected_is_a_type_issue(self):
+        case = REPO_ROOT / "conformance" / "ir-invalid" / "raw-string-command"
+        issues = self.ir_validate.validate(self.load(case), self.validator)
+        self.assertEqual([(i.keyword, i.pointer) for i in issues],
+                         [("type", "/stacks/0/pipelines/0/jobs/0/steps/0/command")])
 
     def test_keyed_set_duplicates_are_reported_with_pointer(self):
         doc = self.load(REPO_ROOT / "conformance" / "ir" / "minimal")
@@ -248,3 +366,30 @@ class IrSchemaTests(NoNetworkTestCase):
             self.assertEqual(
                 self.ir_validate.main([str(REPO_ROOT / "conformance/ir/minimal/ir.json")]), 0
             )
+
+    def run_cli(self, script, content: bytes):
+        import os
+        import tempfile
+
+        from tests.helpers import run
+
+        handle = tempfile.NamedTemporaryFile(prefix="pdk-spec-wp03-cli-", suffix=".json", delete=False)
+        self.addCleanup(os.unlink, handle.name)
+        handle.write(content)
+        handle.close()
+        return run([".venv/bin/python3", script, *(["--check"] if "canonical" in script else []), handle.name])
+
+    def test_cli_reports_bad_input_without_a_traceback(self):
+        bad_inputs = {
+            "duplicate key": b'{"schemaVersion": "1.0.0", "schemaVersion": "1.0.0", "stacks": []}',
+            "invalid JSON": b'{"schemaVersion": ',
+            "integer out of range": b'{"schemaVersion": "1.0.0", "stacks": [], "x": 123456789012345678901234567890}',
+            "not UTF-8": b'{"a": "' + bytes([0xFF]) + b'"}',
+        }
+        for script in ["scripts/ir_validate.py", "scripts/canonical_json.py"]:
+            for problem, content in bad_inputs.items():
+                with self.subTest(script=script, problem=problem):
+                    result = self.run_cli(script, content)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertNotIn("Traceback", result.stderr + result.stdout)
+                    self.assertIn(problem, result.stderr)
